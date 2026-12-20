@@ -34,6 +34,7 @@ Stocks, world indices, FX, commodities, rates, macro, crypto, SEC filings and ne
 | Markets with a live price | **130+** stock, index, commodity, FX and pre-IPO markets on Hyperliquid, **100+** tokenized US stocks and ETFs on Kraken, **170+** crypto perpetuals |
 | Coverage | **190+** countries' economies, **166** currencies, **38** stock exchanges' hours, **40+** central bank policy rates |
 | The whole terminal | **one HTML page of about 200 KB** (about 70 KB compressed), no framework, no CDN, no trackers |
+| RAM to self-host | **under 2 MB**: serving the page took 1.5 MB with `busybox httpd` and started in 8 ms ([measured](#self-host-it)) |
 | Rattle source | **about 2,600 lines** in 9 crates and their tests |
 
 ## Why Terminal Zero
@@ -128,6 +129,25 @@ The snapshot datasets refresh on their own, so you can pull them straight into a
 ```
 
 Also available: `us-macro.csv`, `calendar.csv` and `press.csv`. The `BBXL` panel lists them all with copy buttons. In Excel use *Data → From Web*.
+
+## Self-host it
+
+Terminal Zero is one HTML file, so any static web server can host it, and your visitors' browsers fetch the data. On a VPS, a Raspberry Pi or your laptop:
+
+```sh
+git clone https://github.com/RitOnchain/terminal-zero.git && cd terminal-zero
+busybox httpd -f -p 8080 -h docs          # or: python3 -m http.server 8080 -d docs
+```
+
+Measured on a 2-core Linux machine with 400 page loads, 20 at a time:
+
+| Server | Starts in | RAM idle | RAM at peak |
+|---|---|---|---|
+| `busybox httpd` | 0.01 s | 1.5 MB | 1.5 MB |
+| `python3 -m http.server` | 0.08 s | 20 MB | 21 MB |
+| `node tools/dev-server.mjs` (page plus the calculation API) | 0.06 s | 51 MB | 62 MB |
+
+A visitor's tab used about 10 MB of JavaScript memory with the Markets screen open (Chrome). Snapshot data still comes from the hosted site unless you also run the snapshot job. The native Rattle binary below hasn't been measured yet: building Rattle takes a 32 GB machine.
 
 ## Run it natively
 

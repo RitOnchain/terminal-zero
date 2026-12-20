@@ -6,7 +6,7 @@
 // it speaks the native API, and /api/health says server: "dev".
 import http from 'node:http';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -15,7 +15,15 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const Z = createRequire(import.meta.url)(path.join(root, 'web', 'engine.js'));
 const port = Number(process.argv[2] || process.env.TZ_PORT || 8080);
 const MAX_BODY = 2 * 1024 * 1024;
+// The page is rebuilt only when one of its source files changes, then reused (and its gzip copy with it).
+const SOURCES = ['web/terminal.src.html', 'web/engine.js', 'web/sources.js', 'web/ui-core.js', 'web/ui-panels.js', 'tools/pfp.css'].map((f) => path.join(root, f));
+let cached = { key: '', html: '' };
 const page = () => {
+  const key = SOURCES.map((f) => statSync(f).mtimeMs).join(',');
+  if (key !== cached.key) cached = { key, html: buildPage() };
+  return cached.html;
+};
+const buildPage = () => {
   const src = readFileSync(path.join(root, 'web', 'terminal.src.html'), 'utf8');
   const bundle = ['engine.js', 'sources.js', 'ui-core.js', 'ui-panels.js'].map((f) => readFileSync(path.join(root, 'web', f), 'utf8')).join('\n');
   // Function replacements, so "$'" and the like in the scripts are kept as written.
