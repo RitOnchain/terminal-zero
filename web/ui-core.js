@@ -225,7 +225,7 @@
   // ---------- workspace ----------
   const PRESETS = {
     markets: { label: 'Markets', tiles: ['WEI::6:1', 'MON::6:1', 'GP:SP500:8:2', 'IMAP::4:2', 'FXC::4:1', 'CMDTY::4:1', 'YCRV::4:1', 'N::6:1', 'WIRP::6:1'] },
-    company: { label: 'Company', tiles: ['GP:NVDA:8:2', 'DES:NVDA:4:2', 'FA:NVDA:6:1', 'CF:NVDA:6:1', 'PHDC:NVDA:6:1', 'SI:NVDA:6:1', 'HDS:NVDA:4:1', 'DVD:NVDA:4:1', 'CN:NVDA:4:1'] },
+    company: { label: 'Company', tiles: ['GP:NVDA:8:2', 'DES:NVDA:4:2', 'CF:NVDA:6:1', 'CN:NVDA:6:1', 'SI:NVDA:6:1', 'HP:NVDA:6:1'] },
     macro: { label: 'Macro', tiles: ['ECST::8:2', 'YCRV::4:1', 'BTMM::4:1', 'ECO::6:2', 'WIRP::6:2'] },
     crypto: { label: 'Crypto', tiles: ['CRYPTO::8:2', 'GP:BTC:4:2', 'OMON:BTC:12:2'] },
     desk: { label: 'My desk', tiles: ['MON::6:1', 'PORT::6:1', 'ALRT::6:1', 'COMP::6:1'] },

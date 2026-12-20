@@ -33,12 +33,18 @@
     for (const [t, cik, name, ex] of j.rows) if (!m.has(t)) m.set(t, { t, cik, name, ex });
     secMap = m; return m;
   }
+  const normT = (x) => String(x || '').toUpperCase().replace(/\./g, '-');
+  // A US-listed company: its SEC record, checked against the ticker the user typed.
   async function company(sym) {
-    const m = await secTickers(), c = m.get(sym) || m.get(sym.replace(/\./g, '-'));
-    if (!c) throw new Error(`${sym} isn’t a US-listed company in SEC EDGAR (try a US ticker like NVDA or AAPL)`);
-    return c;
+    await uni();
+    const q = S.resolve(sym);
+    if (q && !['stock', 'etf'].includes(q.kind)) throw new Error(`${sym} here is ${q.kind === 'preipo' ? 'a pre-IPO market' : q.kind === 'index' ? 'an index' : 'a ' + q.kind + ' market'}, not a company with SEC filings`);
+    const m = await secTickers(), c = m.get(sym) || m.get(normT(sym)) || m.get(sym.replace(/-/g, '.'));
+    if (!c) throw new Error(`${sym} isn’t in Terminal Zero’s list of US-listed companies (try a US ticker like NVDA or AAPL)`);
+    const sub = await S.secSubmissions(c.cik);
+    if (!(sub.tickers || []).some((x) => normT(x) === normT(sym))) throw new Error(`Couldn’t confirm ${sym} in SEC EDGAR: CIK ${+c.cik} is ${sub.name || 'another company'}`);
+    return { ...c, sub };
   }
-  async function companySnap(sym) { try { return await S.snap(`company/${sym}.json`, 3600000); } catch (_) { return null; } }
 
   // ---------- WEI: world indices ----------
   const INDEX_EX = { SP500: 'NYSE', XYZ100: 'NASDAQ', VIX: 'NYSE', DXY: 'NYSE', VOL: 'NYSE', MAGS: 'NASDAQ', JP225: 'TSE', KR200: 'KRX', NIFTY: 'NSE', IBOV: 'B3', EWJ: 'NYSE', EWY: 'NYSE', EWZ: 'NYSE', EWT: 'NYSE', H100: 'NYSE', BOT: 'NYSE' };
@@ -335,8 +341,8 @@
         const rows = m.series.map((s) => { const o = s.obs, l = o[o.length - 1], p = o[o.length - 2]; return { id: s.id, label: s.label, unit: s.unit, src: s.src, last: l ? l[1] : NaN, date: l ? l[0] : '', prev: p ? p[1] : NaN, obs: o }; });
         html += table(t, [{ k: 'label', label: 'Series', f: (r) => `<a data-series="${r.id}">${esc(r.label)}</a>` }, { k: 'last', label: 'Latest', right: true, f: (r) => fmtNum(r.last, 2) + ' ' + esc(r.unit) },
           { k: 'prev', label: 'Previous', right: true, f: (r) => fmtNum(r.prev, 2) }, { k: 'date', label: 'Period' }, { k: 'spark', label: '', f: (r) => U.spark(r.obs.slice(-36).map((x) => x[1])), csv: () => '' }, { k: 'src', label: 'Source', f: (r) => `<span class="muted">${esc(r.src)}</span>` }], rows);
-        const pick = rows.find((r) => r.id === (st.series || 'CPIAUCSL_PC1')) || rows[0];
-        if (pick) { html += `<h4>${esc(pick.label)}</h4><canvas id="u${t.id}" class="chart"></canvas>`; t.body.innerHTML = html + note(`Updated ${esc(m.updated)} from FRED (St. Louis Fed) and BLS public data.`); drawLater(t, 'u' + t.id, (c) => lineChart(c, [{ pts: pick.obs.map(([d, v]) => [Date.parse(d) / 1000, v]), label: pick.label }], { area: true, yFmt: (v) => fmtNum(v, 2) })); return; }
+        const pick = rows.find((r) => r.id === (st.series || 'CUSR0000SA0_PC1')) || rows[0];
+        if (pick) { html += `<h4>${esc(pick.label)}</h4><canvas id="u${t.id}" class="chart"></canvas>`; t.body.innerHTML = html + note(`Updated ${esc(m.updated)} from the BLS public API and FRED (St. Louis Fed).${m.series.some((x) => x.stale) ? ' Some FRED series are from an earlier run, because FRED sometimes refuses GitHub’s servers.' : ''}`); drawLater(t, 'u' + t.id, (c) => lineChart(c, [{ pts: pick.obs.map(([d, v]) => [Date.parse(d) / 1000, v]), label: pick.label }], { area: true, yFmt: (v) => fmtNum(v, 2) })); return; }
       } else if (mode === 'eu') {
         const rows = await S.euInflation();
         html += bars(rows.map((r) => ({ label: r.name, v: r.v, cls: r.v > 3 ? 'down' : '' })), (v) => fmtNum(v, 1) + '%') + note(`Annual HICP inflation, ${esc(rows[0] ? rows[0].period : '')} (Eurostat).`);
@@ -370,85 +376,46 @@
 
   // ---------- DES: company ----------
   P.DES = {
-    title: 'Company description', sym: true, src: ['sec', 'wiki', 'snap', 'hl', 'kraken'], every: 600000, w: 4, h: 2,
+    title: 'Company description', sym: true, src: ['sec', 'wiki', 'hl', 'kraken'], every: 600000, w: 4, h: 2,
     async render(t) {
-      const c = await company(t.sym), [sub, snapC] = await Promise.all([S.secSubmissions(c.cik), companySnap(t.sym)]);
-      await uni(); const q = S.resolve(t.sym);
+      const { sub } = await company(t.sym), q = S.resolve(t.sym);
       let wiki = null; try { wiki = await S.wikiSummary(sub.name); } catch (_) { /* optional */ }
-      const a = snapC && snapC.annual.length ? snapC.annual[snapC.annual.length - 1] : null;
-      const shares = snapC && snapC.sharesOut ? snapC.sharesOut : a ? a.shares : NaN, mcap = q && shares > 0 && snapC && (snapC.currency || 'USD') === 'USD' ? q.last * shares : NaN;
       const addr = sub.addresses && sub.addresses.business ? [sub.addresses.business.city, sub.addresses.business.stateOrCountryDescription].filter(Boolean).join(', ') : '';
       const facts = [['Ticker(s)', (sub.tickers || []).join(', ')], ['Exchange', (sub.exchanges || []).join(', ')], ['Industry', sub.sicDescription], ['Headquarters', addr], ['Incorporated', sub.stateOfIncorporationDescription],
         ['Fiscal year ends', sub.fiscalYearEnd ? sub.fiscalYearEnd.slice(0, 2) + '/' + sub.fiscalYearEnd.slice(2) : ''], ['Filer category', sub.category], ['Phone', sub.phone], ['SEC CIK', String(+sub.cik)],
         ['Former names', (sub.formerNames || []).map((f) => f.name).slice(0, 3).join('; ')]].filter((x) => x[1]);
-      t.csv = { cols: ['field', 'value'], rows: facts.concat([['Market cap (tracking price × shares)', mcap], ['Revenue (last FY)', a && a.rev], ['Net income (last FY)', a && a.ni]]) };
+      const latest = (form) => S.filingsOf(sub).find((f) => f.form === form);
+      const k10 = latest('10-K') || latest('20-F'), q10 = latest('10-Q');
+      t.csv = { cols: ['field', 'value'], rows: facts.concat([['Tracking price', q ? q.last : ''], ['Latest annual report', k10 ? k10.url : ''], ['Latest quarterly report', q10 ? q10.url : '']]) };
       t.body.innerHTML = `<div class="des">${wiki && wiki.thumbnail ? `<img src="${esc(wiki.thumbnail.source)}" alt="" referrerpolicy="no-referrer">` : ''}<h3>${esc(sub.name)}</h3>
         ${q ? `<div class="qhead"><span class="big">${money(q.last)}</span> <span class="${cls(q.chg)}">${fmtPct(q.chg)}</span> <span class="muted">tracking price</span></div>` : '<div class="muted">No free tracking price for this stock.</div>'}
-        <div class="cards">${fin(mcap) ? `<div class="card"><span>Market cap</span><b>${fmtBig(mcap)}</b></div>` : ''}${a ? `<div class="card"><span>Revenue FY${a.fy}</span><b>${fmtBig(a.rev, false)}</b></div><div class="card"><span>Net income</span><b>${fmtBig(a.ni, false)}</b></div>` : ''}
-        ${a && q && a.eps > 0 ? `<div class="card"><span>P/E (last FY)</span><b>${fmtNum(q.last / a.eps, 1)}</b></div>` : ''}</div>
         ${wiki && wiki.extract ? `<p>${esc(wiki.extract)}</p><div class="muted small">From <a href="${safeUrl(wiki.content_urls.desktop.page)}" target="_blank" rel="noopener">Wikipedia</a> (CC BY-SA).</div>` : ''}
         <dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
         <div class="links"><a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${+sub.cik}" target="_blank" rel="noopener">EDGAR filings</a>${sub.website ? ` · <a href="${safeUrl(sub.website)}" target="_blank" rel="noopener">Website</a>` : ''}
-        · <a data-go="${esc(t.sym)} FA">Financials</a> · <a data-go="${esc(t.sym)} CF">Filings</a> · <a data-go="${esc(t.sym)} PHDC">Insiders</a> · <a data-go="${esc(t.sym)} HDS">Holders</a></div></div>`;
+        ${k10 ? ` · <a href="${safeUrl(k10.url)}" target="_blank" rel="noopener">Latest ${esc(k10.form)} (${esc(k10.date)})</a>` : ''}${q10 ? ` · <a href="${safeUrl(q10.url)}" target="_blank" rel="noopener">Latest 10-Q (${esc(q10.date)})</a>` : ''}
+        · <a data-go="${esc(t.sym)} GP">Chart</a> · <a data-go="${esc(t.sym)} CF">Filings</a> · <a data-go="${esc(t.sym)} CN">News</a> · <a data-go="${esc(t.sym)} SI">Short volume</a></div></div>`;
     },
   };
 
-  // ---------- FA and DVD: financials ----------
-  const FA_ROWS = [['rev', 'Revenue'], ['gp', 'Gross profit'], ['op', 'Operating income'], ['ni', 'Net income'], ['eps', 'EPS (diluted)'], ['rnd', 'R&D'], ['cfo', 'Operating cash flow'], ['capex', 'Capital spending'], ['fcf', 'Free cash flow'],
-    ['assets', 'Total assets'], ['liab', 'Total liabilities'], ['equity', 'Shareholders’ equity'], ['cash', 'Cash'], ['debt', 'Long-term debt'], ['divps', 'Dividend per share'], ['gm', 'Gross margin %'], ['nm', 'Net margin %'], ['roe', 'Return on equity %']];
-  function derive(p) { return { ...p, fcf: fin(p.cfo) && fin(p.capex) ? p.cfo - Math.abs(p.capex) : NaN, gm: p.rev > 0 && fin(p.gp) ? (p.gp / p.rev) * 100 : NaN, nm: p.rev > 0 && fin(p.ni) ? (p.ni / p.rev) * 100 : NaN, roe: p.equity > 0 && fin(p.ni) ? (p.ni / p.equity) * 100 : NaN }; }
-  P.FA = {
-    title: 'Financial statements', sym: true, src: ['snap', 'sec'], every: 3600000, w: 6, h: 1,
-    async render(t) {
-      await company(t.sym);
-      const s = await companySnap(t.sym);
-      if (!s) { t.body.innerHTML = note(`${esc(t.sym)} isn’t in the fundamentals snapshot yet. It covers the largest US-listed companies plus every stock with a free tracking price, refreshed nightly from SEC XBRL filings.`); return; }
-      const mode = tab(t, [['annual', 'Annual'], ['quarterly', 'Quarterly']]), per = (mode === 'annual' ? s.annual : s.quarterly).map(derive).slice(-10);
-      const label = (p) => (mode === 'annual' ? 'FY' + p.fy : `${p.fp} ${p.fy}`);
-      const fmt = (k, v) => (['eps', 'divps'].includes(k) ? fmtNum(v, 2) : ['gm', 'nm', 'roe'].includes(k) ? fmtNum(v, 1) : fmtBig(v, false));
-      t.csv = { cols: ['metric'].concat(per.map(label)), rows: FA_ROWS.map(([k, l]) => [l].concat(per.map((p) => p[k]))) };
-      t.body.innerHTML = tabs(t, [['annual', 'Annual'], ['quarterly', 'Quarterly']]) + `<canvas id="f${t.id}" class="chart small-chart"></canvas><div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(s.currency || 'USD')}</th>${per.map((p) => `<th class="r">${label(p)}</th>`).join('')}</tr></thead><tbody>${FA_ROWS.map(([k, l]) => `<tr><td>${l}</td>${per.map((p) => `<td class="r">${fmt(k, p[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` +
-        note(`From ${esc(s.name)}’s XBRL filings with the SEC, updated ${esc(s.updated)}. Period end dates follow the company’s fiscal calendar.`);
-      drawLater(t, 'f' + t.id, (c) => lineChart(c, [{ pts: per.map((p, i) => [i, p.rev]), label: 'Revenue', dots: true }, { pts: per.map((p, i) => [i, p.ni]), label: 'Net income', color: '#38bdf8', dots: true }], { xType: 'num', xTicks: per.map((p, i) => [i, label(p)]), yFmt: (v) => fmtBig(v, false), zero: true }));
-    },
-  };
-  P.DVD = {
-    title: 'Dividends', sym: true, src: ['snap', 'hl', 'kraken'], every: 3600000, w: 4,
-    async render(t) {
-      await company(t.sym);
-      const s = await companySnap(t.sym); await uni(); const q = S.resolve(t.sym);
-      if (!s) { t.body.innerHTML = note(`${esc(t.sym)} isn’t in the fundamentals snapshot yet.`); return; }
-      const rows = s.annual.filter((p) => fin(p.divps) && p.divps > 0).map((p) => ({ fy: p.fy, end: p.end, divps: p.divps, payout: p.eps > 0 ? (p.divps / p.eps) * 100 : NaN })).reverse();
-      const last = rows[0], yld = last && q && q.last > 0 ? (last.divps / q.last) * 100 : NaN;
-      t.body.innerHTML = (rows.length ? `<div class="cards"><div class="card"><span>Last FY dividend/share</span><b>${fmtNum(last.divps, 2)}</b></div><div class="card"><span>Yield on tracking price</span><b>${fmtNum(yld, 2)}%</b></div><div class="card"><span>Payout ratio</span><b>${fmtNum(last.payout, 0)}%</b></div></div>` : '<div class="pad">No dividends declared in its XBRL filings.</div>') +
-        table(t, [{ k: 'fy', label: 'Fiscal year' }, { k: 'end', label: 'Year end' }, { k: 'divps', label: 'Declared per share', right: true, f: (r) => fmtNum(r.divps, 3) }, { k: 'payout', label: 'Payout % of EPS', right: true, f: (r) => fmtNum(r.payout, 0) }], rows);
-    },
-  };
-
-  // ---------- EQS: screener ----------
-  const EQS_FIELDS = [['price', 'Price'], ['mcap', 'Market cap'], ['pe', 'P/E'], ['ps', 'P/S'], ['pb', 'P/B'], ['rev', 'Revenue'], ['revg', 'Revenue growth'], ['margin', 'Net margin'], ['roe', 'ROE'], ['fcfm', 'FCF margin'], ['de', 'Debt/equity'], ['divy', 'Dividend yield'], ['chg', 'Change 24h %']];
+  // ---------- EQS: market screener ----------
+  const EQS_FIELDS = [['price', 'Last price'], ['chg', '24h change'], ['vol', '24h volume ($)'], ['oi', 'Open interest ($)'], ['funding', 'Funding rate, yearly']];
+  const EQS_KINDS = [['stock', 'Stocks'], ['etf', 'ETFs'], ['index', 'Indices'], ['commodity', 'Commodities'], ['fx', 'FX'], ['preipo', 'Pre-IPO'], ['crypto', 'Crypto'], ['all', 'All']];
   P.EQS = {
-    title: 'Equity screener', src: ['snap', 'hl', 'kraken'], every: 120000, w: 12, h: 2,
+    title: 'Market screener', src: ['hl', 'kraken'], every: 60000, w: 12, h: 2,
     async render(t) {
-      const [sc] = await Promise.all([S.snap('screener.json', 3600000), uni()]);
-      const rows = sc.rows.map((r) => {
-        const q = S.resolve(r.t), price = q ? q.last : NaN, usd = (r.currency || 'USD') === 'USD', mcap = usd && price > 0 && r.shares > 0 ? price * r.shares : NaN;
-        return { ...r, price, chg: q ? q.chg : NaN, mcap, pe: r.eps > 0 && usd ? price / r.eps : NaN, ps: mcap > 0 && r.rev > 0 ? mcap / r.rev : NaN, pb: mcap > 0 && r.equity > 0 ? mcap / r.equity : NaN,
-          revg: r.revPrev > 0 ? r.rev / r.revPrev - 1 : NaN, margin: r.rev > 0 ? r.ni / r.rev : NaN, roe: r.equity > 0 ? r.ni / r.equity : NaN, fcfm: r.rev > 0 && fin(r.cfo) ? (r.cfo - Math.abs(r.capex || 0)) / r.rev : NaN,
-          de: r.equity > 0 && fin(r.debt) ? r.debt / r.equity : NaN, divy: price > 0 && r.divps > 0 && usd ? r.divps / price : NaN, go: `${r.t} DES` };
-      });
-      const expr = t.state.expr == null ? 'mcap > 10e9 and pe < 30 and margin > 10%' : t.state.expr;
+      const u = await uni(), kind = tab(t, EQS_KINDS, 'kind');
+      const seen = new Set(), all = [];
+      for (const r of u.xyz.concat(u.kx, u.core)) { if (seen.has(r.sym)) continue; seen.add(r.sym); all.push(r); }
+      const rows = all.filter((r) => kind === 'all' || r.kind === kind).map((r) => ({ t: r.sym, name: r.name, kind: r.kind, src: r.src === 'hl' ? 'Hyperliquid' : 'Kraken xStocks', price: r.last, chg: fin(r.chg) ? r.chg / 100 : NaN, vol: r.vol, oi: r.oi, funding: fin(r.funding) ? r.funding * 24 * 365 : NaN, go: `${r.sym} GP` }));
+      const expr = t.state.expr == null ? 'vol > 1e6' : t.state.expr;
       let shown = rows, err = '';
       try { shown = await B().screen(rows, expr); } catch (e) { err = e.message; }
-      const pctf = (v) => (fin(v) ? (v * 100).toFixed(1) + '%' : '—');
-      t.body.innerHTML = `<form class="inline" data-form="eqs"><input name="expr" value="${esc(expr)}" spellcheck="false"><button>Screen</button><span class="muted small">${shown.length} of ${rows.length} companies. Fields: ${EQS_FIELDS.map((f) => f[0]).join(', ')}. Use and, or, brackets, and % (10% = 0.1).</span></form>${err ? `<div class="err pad">${esc(err)}</div>` : ''}` +
-        table(t, [{ k: 't', label: 'Ticker', f: (r) => `<b>${esc(r.t)}</b>` }, { k: 'name', label: 'Company', f: (r) => `<span class="muted">${esc(r.name)}</span>` },
-          { k: 'price', label: 'Price', right: true, f: (r) => money(r.price) }, { k: 'chg', label: '24h', right: true, f: (r) => fmtPct(r.chg), cls: (r) => cls(r.chg) }, { k: 'mcap', label: 'Mkt cap', right: true, f: (r) => fmtBig(r.mcap) },
-          { k: 'pe', label: 'P/E', right: true, f: (r) => fmtNum(r.pe, 1) }, { k: 'ps', label: 'P/S', right: true, f: (r) => fmtNum(r.ps, 1) }, { k: 'pb', label: 'P/B', right: true, f: (r) => fmtNum(r.pb, 1) },
-          { k: 'rev', label: 'Revenue', right: true, f: (r) => fmtBig(r.rev, false) }, { k: 'revg', label: 'Rev growth', right: true, f: (r) => pctf(r.revg), cls: (r) => cls(r.revg) },
-          { k: 'margin', label: 'Net margin', right: true, f: (r) => pctf(r.margin) }, { k: 'roe', label: 'ROE', right: true, f: (r) => pctf(r.roe) }, { k: 'fcfm', label: 'FCF margin', right: true, f: (r) => pctf(r.fcfm) },
-          { k: 'de', label: 'Debt/eq', right: true, f: (r) => fmtNum(r.de, 2) }, { k: 'divy', label: 'Div yield', right: true, f: (r) => pctf(r.divy) }], shown, { sort: { k: 'mcap', dir: -1 } }) +
-        note(`Fundamentals: last fiscal year from SEC XBRL filings (updated ${esc(sc.updated)}). Prices: free tracking prices, so valuation ratios exist only for stocks that have one.`);
+      const pctf = (v) => (fin(v) ? (v * 100).toFixed(2) + '%' : '—');
+      t.body.innerHTML = tabs(t, EQS_KINDS, 'kind') + `<form class="inline" data-form="eqs"><input name="expr" value="${esc(expr)}" spellcheck="false"><button>Screen</button><span class="muted small">${shown.length} of ${rows.length} markets. Fields: ${EQS_FIELDS.map((f) => f[0]).join(', ')}. Use and, or, brackets, and % (2% = 0.02). Example: <code>chg > 3% and vol > 5e6</code></span></form>${err ? `<div class="err pad">${esc(err)}</div>` : ''}` +
+        table(t, [{ k: 't', label: 'Symbol', f: (r) => `<b>${esc(r.t)}</b>` }, { k: 'name', label: 'Name', f: (r) => `<span class="muted">${esc(r.name)}</span>` }, { k: 'kind', label: 'Type', f: (r) => `<span class="muted">${esc(r.kind)}</span>` },
+          { k: 'price', label: 'Last', right: true, f: (r) => money(r.price) }, { k: 'chg', label: '24h', right: true, f: (r) => pctf(r.chg), cls: (r) => cls(r.chg) }, { k: 'vol', label: '24h volume', right: true, f: (r) => fmtBig(r.vol) },
+          { k: 'oi', label: 'Open interest', right: true, f: (r) => fmtBig(r.oi) }, { k: 'funding', label: 'Funding / yr', right: true, f: (r) => pctf(r.funding), cls: (r) => cls(-r.funding) }, { k: 'src', label: 'Market', f: (r) => `<span class="muted">${esc(r.src)}</span>` }], shown, { sort: { k: 'vol', dir: -1 }, limit: 400 }) +
+        note('Screens every market with a free live price: Hyperliquid perps (stocks, indices, commodities, FX, pre-IPO, crypto) and Kraken xStocks. Open interest and funding exist only for perps. Company fundamentals aren’t included: the SEC’s XBRL data can’t be read by a browser or by GitHub’s servers.') + tracking;
     },
   };
 
@@ -458,7 +425,7 @@
   P.CF = {
     title: 'Company filings', sym: true, src: ['sec'], every: 600000, w: 6,
     async render(t) {
-      const c = await company(t.sym), sub = await S.secSubmissions(c.cik), all = S.filingsOf(sub), form = t.state.form || 'ALL';
+      const { sub } = await company(t.sym), all = S.filingsOf(sub), form = t.state.form || 'ALL';
       const forms = ['ALL', '10-K', '10-Q', '8-K', '4', 'S-1', 'DEF 14A', 'SCHEDULE 13G', 'SCHEDULE 13D', '20-F', '6-K'];
       const rows = all.filter((f) => form === 'ALL' || f.form === form || f.form.startsWith(form + '/') || (form.startsWith('SCHEDULE') && f.form.replace('SC ', 'SCHEDULE ').startsWith(form)));
       t.body.innerHTML = `<div class="tabs">${forms.map((f) => `<button data-tab="${f}" data-key="form" class="${f === form ? 'on' : ''}">${f}</button>`).join('')}</div>` +
@@ -468,7 +435,7 @@
   P.CN = {
     title: 'Company news', sym: true, src: ['sec', 'hn', 'gdelt'], every: 600000, w: 4,
     async render(t) {
-      const c = await company(t.sym), sub = await S.secSubmissions(c.cik);
+      const { sub } = await company(t.sym);
       const name = sub.name.replace(/,?\s+(inc|corp|corporation|co|ltd|plc|holdings?)\.?$/i, '');
       const [h, g] = await Promise.allSettled([S.hn(name, 14), S.gdelt(`"${name}"`)]);
       const eights = S.filingsOf(sub).filter((f) => f.form === '8-K').slice(0, 15).map((f) => ({ title: `8-K: ${items(f.items) || f.desc}`, url: f.url, at: Date.parse(f.date + 'T12:00:00Z') / 1000, src: 'SEC filing' }));
@@ -477,54 +444,25 @@
     },
   };
 
-  // ---------- PHDC, HDS, SI, ECDR ----------
-  const CODE = { P: 'Buy', S: 'Sell' };
-  P.PHDC = {
-    title: 'Insider trades', src: ['snap'], every: 1800000, w: 6,
-    async render(t) {
-      const j = await S.snap('insiders.json', 1800000), rows = j.rows.filter((r) => !t.sym || r.t === t.sym).map((r) => ({ ...r, go: `${r.t} DES` }));
-      const since = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10), clusters = {};
-      for (const r of j.rows) if (r.code === 'P' && r.date >= since) (clusters[r.t] = clusters[r.t] || new Set()).add(r.owner);
-      const cl = Object.entries(clusters).filter(([, s]) => s.size >= 2).map(([k, s]) => `<a data-go="${esc(k)} PHDC">${esc(k)}</a> (${s.size})`);
-      t.body.innerHTML = (t.sym ? '' : cl.length ? note(`Cluster buys, last 14 days (2+ insiders buying): ${cl.join(', ')}`) : '') +
-        table(t, [{ k: 'date', label: 'Trade date' }, { k: 't', label: 'Ticker', f: (r) => `<b>${esc(r.t)}</b>` }, { k: 'owner', label: 'Insider', f: (r) => `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener">${esc(r.owner)}</a>` }, { k: 'role', label: 'Role', f: (r) => `<span class="muted">${esc(r.role)}</span>` },
-          { k: 'code', label: 'Type', f: (r) => `<b class="${r.code === 'P' ? 'up' : 'down'}">${CODE[r.code] || r.code}</b>` }, { k: 'shares', label: 'Shares', right: true, f: (r) => fmtBig(r.shares, false) }, { k: 'price', label: 'Price', right: true, f: (r) => fmtPrice(r.price) },
-          { k: 'value', label: 'Value ($)', right: true, f: (r) => fmtBig(r.value, false) }, { k: 'after', label: 'Owned after', right: true, f: (r) => fmtBig(r.after, false) }], rows, { sort: { k: 'date', dir: -1 }, limit: 300, empty: t.sym ? `No open-market insider buys or sells for ${t.sym} in the last 30 days.` : 'No insider trades in the snapshot.' }) +
-        note(`Open-market purchases and sales (Form 4 codes P and S) from SEC filings, last 30 days, updated ${esc(j.updated)}.`);
-    },
-  };
-  P.HDS = {
-    title: 'Big holders (5%+)', sym: true, src: ['snap', 'sec'], every: 3600000, w: 4,
-    async render(t) {
-      await company(t.sym);
-      const s = await companySnap(t.sym);
-      if (!s) { t.body.innerHTML = note(`${esc(t.sym)} isn’t in the snapshot yet.`); return; }
-      t.body.innerHTML = table(t, [{ k: 'name', label: 'Holder', f: (r) => `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a>` }, { k: 'form', label: 'Form' }, { k: 'date', label: 'Filed' }], s.holders || [], { empty: 'No Schedule 13D or 13G filings found.' }) +
-        note('Investors who reported owning 5% or more, from Schedule 13D (active) and 13G (passive) filings with the SEC.');
-    },
-  };
+  // ---------- SI and ECDR ----------
   P.SI = {
-    title: 'Short volume', sym: true, src: ['finra', 'snap'], every: 3600000, w: 6,
+    title: 'Short volume', sym: true, src: ['finra'], every: 3600000, w: 6,
     async render(t) {
-      const [f, s] = await Promise.all([S.finraShort(), companySnap(t.sym)]), today = f.bySym.get(t.sym.replace(/-/g, '.'));
-      const hist = s && s.shortvol ? s.shortvol : [];
+      const f = await S.finraShort(), today = f.bySym.get(t.sym.replace(/-/g, '.'));
       const ratio = today && today.total > 0 ? (today.short / today.total) * 100 : NaN;
       const top = [...f.bySym.entries()].filter(([, v]) => v.total > 2e6).map(([k, v]) => ({ k, r: (v.short / v.total) * 100, total: v.total })).sort((a, b) => b.r - a.r).slice(0, 12);
+      t.csv = { cols: ['symbol', 'date', 'short_volume', 'total_volume', 'ratio_pct'], rows: [...f.bySym.entries()].map(([k, v]) => [k, f.date, v.short, v.total, v.total > 0 ? (v.short / v.total) * 100 : '']) };
       t.body.innerHTML = `<div class="cards"><div class="card"><span>${esc(t.sym)} short volume ratio ${esc(f.date)}</span><b>${fmtNum(ratio, 1)}%</b></div><div class="card"><span>Short volume</span><b>${today ? fmtBig(today.short, false) : '—'}</b></div><div class="card"><span>Total volume</span><b>${today ? fmtBig(today.total, false) : '—'}</b></div></div>` +
-        (hist.length ? `<canvas id="sv${t.id}" class="chart small-chart"></canvas>` : '') + `<h4>Highest short ratio today (2M+ shares traded)</h4>` + bars(top.map((x) => ({ label: x.k, v: x.r, go: `${x.k} SI` })), (v) => fmtNum(v, 1) + '%') +
-        note('FINRA daily short sale volume (trades reported to FINRA facilities). It counts shares sold short that day, not total short interest.');
-      t.csv = { cols: ['date', 'short', 'total', 'ratio_pct'], rows: hist.map(([d, a, b]) => [d, a, b, b > 0 ? (a / b) * 100 : '']) };
-      if (hist.length) drawLater(t, 'sv' + t.id, (c) => lineChart(c, [{ pts: hist.map(([d, a, b]) => [Date.parse(d) / 1000, b > 0 ? (a / b) * 100 : NaN]), label: 'Short ratio %' }], { yFmt: (v) => v.toFixed(0) + '%', area: true }));
+        `<h4>Highest short ratio that day (2M+ shares traded)</h4>` + bars(top.map((x) => ({ label: x.k, v: x.r, go: `${x.k} SI` })), (v) => fmtNum(v, 1) + '%') +
+        note('FINRA daily short sale volume (trades reported to FINRA facilities) for the latest trading day. It counts shares sold short that day, not total short interest.');
     },
   };
   P.ECDR = {
-    title: 'IPO pipeline', src: ['snap', 'hl'], every: 1800000, w: 6,
+    title: 'Pre-IPO markets', src: ['hl'], every: 60000, w: 6,
     async render(t) {
-      const [j, u] = await Promise.all([S.snap('ipos.json', 1800000), uni()]);
-      const pre = u.xyz.filter((r) => r.kind === 'preipo').map((r) => ({ ...r, go: `${r.sym} GP` }));
-      t.body.innerHTML = (pre.length ? `<h4>Pre-IPO prices (Hyperliquid perps)</h4>` + table({ state: {} }, quoteCols([{ k: 'vol', label: '24h vol', right: true, f: (r) => fmtBig(r.vol) }]), pre) : '') +
-        `<h4>New IPO registrations with the SEC</h4>` + table(t, [{ k: 'date', label: 'Filed' }, { k: 'form', label: 'Form', f: (r) => `<b>${esc(r.form)}</b>` }, { k: 'name', label: 'Company', f: (r) => `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a>` }], j.rows, { sort: { k: 'date', dir: -1 } }) +
-        note(`S-1 and F-1 registration statements, last 60 days, updated ${esc(j.updated)}. A filing isn’t a confirmed IPO date.`);
+      const u = await uni(), pre = u.xyz.filter((r) => r.kind === 'preipo').map((r) => ({ ...r, go: `${r.sym} GP` }));
+      t.body.innerHTML = (pre.length ? table(t, quoteCols([{ k: 'vol', label: '24h vol', right: true, f: (r) => fmtBig(r.vol) }, { k: 'oi', label: 'Open interest', right: true, f: (r) => fmtBig(r.oi) }]), pre, { sort: { k: 'vol', dir: -1 } }) : '<div class="pad">No pre-IPO markets loaded.</div>') +
+        note('Prices for private companies such as OpenAI, Anthropic and SpaceX, from Hyperliquid trade[XYZ] perps. They are traders’ bets on a future valuation, not share prices, and they can move far from any eventual IPO price.');
     },
   };
 
@@ -696,7 +634,7 @@
   };
 
   // ---------- BBXL: export ----------
-  const DATASETS = [['treasury-curve', 'US Treasury par yield curve, daily'], ['screener', 'Fundamentals for the screener universe'], ['insiders', 'Insider buys and sells, last 30 days'], ['ipos', 'S-1 and F-1 registrations, last 60 days'], ['us-macro', 'US macro series (FRED, BLS)'], ['calendar', 'Economic calendar'], ['press', 'Central bank and regulator press releases']];
+  const DATASETS = [['treasury-curve', 'US Treasury par yield curve, daily'], ['us-macro', 'US macro series (BLS, FRED)'], ['calendar', 'Economic calendar'], ['press', 'Central bank and regulator press releases']];
   P.BBXL = {
     title: 'Export and spreadsheet links', src: ['snap'], every: 3600000, w: 6,
     async render(t) {
@@ -705,7 +643,7 @@
       t.body.innerHTML = `<p class="pad">Every panel has a <b>CSV</b> button. These datasets also update on their own, so you can pull them straight into Google Sheets with <code>IMPORTDATA</code>, or into Excel with <i>Data → From Web</i>:</p>` +
         table(t, [{ k: 'k', label: 'Dataset', f: (r) => `<b>${r.k}</b><div class="muted small">${esc(r.d)}</div>` }, { k: 'f', label: 'Google Sheets formula', f: (r) => `<code class="copy" data-copy='=IMPORTDATA("${S.SNAP}csv/${r.k}.csv")'>=IMPORTDATA("${esc(S.SNAP)}csv/${r.k}.csv")</code>` },
           { k: 'u', label: 'Updated', f: (r) => esc(r.u) }], DATASETS.map(([k, d]) => ({ k, d, u: man && man.files[k + '.json'] ? man.files[k + '.json'].updated : '' }))) +
-        note('Click a formula to copy it. The data is public: from the SEC, US Treasury, FRED, BLS and the central banks named in each file.');
+        note('Click a formula to copy it. The data is public: from the US Treasury, BLS, FRED, BEA and the central banks named in each file.');
     },
   };
 

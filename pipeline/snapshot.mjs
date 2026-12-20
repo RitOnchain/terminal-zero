@@ -1,14 +1,23 @@
 #!/usr/bin/env node
-// Terminal Zero snapshot job: `node pipeline/snapshot.mjs <data-dir> [--force]`.
+// Terminal Zero snapshot job: `node pipeline/snapshot.mjs <data-dir> [--force] [--only=a,b]`.
 //
 // Some free public data can't be fetched by a browser (the source sends no CORS header),
 // so this job fetches it on GitHub Actions and publishes small JSON and CSV files next to
-// the page. It only republishes public, openly licensed data: SEC EDGAR filings, the US
-// Treasury, FRED and BLS series, the IMF, official release calendars and central bank
-// press releases. Node 22 or later, no packages. Each dataset runs when its file is older
-// than its refresh interval, and a failed dataset keeps its last good file.
+// the page. It only republishes public data: the US Treasury yield curve and auctions,
+// BLS and FRED series, the IMF World Economic Outlook, official release calendars, central
+// bank press release headlines, and a ticker-to-CIK map for SEC EDGAR. Node 22 or later,
+// no packages. Each dataset runs when its file is older than its refresh interval, and a
+// failed dataset keeps its last good file.
+//
+// SEC, BLS and (often) FRED refuse GitHub-hosted runners. The SEC ticker map and the BLS
+// release schedule therefore start from copies kept in pipeline/static/, and FRED series
+// keep their last good values when FRED refuses a run.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const STATIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'static');
+const readStatic = async (name) => JSON.parse(await readFile(path.join(STATIC, name), 'utf8'));
 
 const DIR = process.argv[2] || 'data';
 const FORCE = process.argv.includes('--force');
@@ -22,13 +31,13 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 // SEC fair access asks for under 10 requests a second: SEC requests take turns, 130 ms apart.
 let secChain = Promise.resolve();
 const secSlot = () => (secChain = secChain.then(() => sleep(130)));
-async function get(url, { as = 'text', headers = {}, timeout = 30000, retries = 2 } = {}) {
+async function get(url, { as = 'text', headers = {}, timeout = 30000, retries = 2, method = 'GET', body } = {}) {
   const sec = /(^|\.)sec\.gov\//.test(url.replace(/^https?:\/\//, ''));
   for (let attempt = 0; ; attempt++) {
     if (sec) await secSlot();
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Encoding': 'gzip, deflate', ...headers }, signal: ctl.signal, redirect: 'follow' });
+      const res = await fetch(url, { method, body, headers: { 'User-Agent': UA, 'Accept-Encoding': 'gzip, deflate', ...headers }, signal: ctl.signal, redirect: 'follow' });
       if (res.status === 404) { const e = new Error('HTTP 404'); e.status = 404; throw e; }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return as === 'json' ? await res.json() : await res.text();
@@ -63,11 +72,26 @@ const num = (v) => { const n = typeof v === 'number' ? v : parseFloat(String(v).
 const ymd = (d) => d.toISOString().slice(0, 10);
 const decode = (s) => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/\s+/g, ' ').trim();
 
-// ---------- SEC tickers ----------
+// ---------- ticker to SEC CIK map ----------
+// Starts from the SEC copy in pipeline/static (SEC refuses GitHub-hosted runners) and adds
+// NYSE and Nasdaq listings that Wikidata links to an SEC CIK. The page confirms every match
+// against the company's own SEC record before showing it.
+const WD_EXCHANGES = { Q13677: 'NYSE', Q82059: 'Nasdaq' };
 async function tickers() {
-  const j = await getJson('https://www.sec.gov/files/company_tickers_exchange.json');
-  const f = j.fields, rows = j.data.map((r) => { const o = {}; f.forEach((k, i) => { o[k] = r[i]; }); return [String(o.ticker).toUpperCase(), o.cik, o.name, o.exchange || '']; });
-  await writeJson('sec-tickers.json', { updated: iso(), source: 'SEC EDGAR company_tickers_exchange.json', rows }, rows.length);
+  const base = await readStatic('sec-tickers.json'), rows = base.rows.map((r) => r.slice()), have = new Set(rows.map((r) => r[0]));
+  let added = 0, wd = 'Wikidata: not loaded';
+  try {
+    const q = `SELECT ?cik ?ticker ?ex ?itemLabel WHERE { ?item wdt:P5531 ?cik; p:P414 ?st. ?st ps:P414 ?ex; pq:P249 ?ticker. VALUES ?ex { wd:Q13677 wd:Q82059 } FILTER NOT EXISTS { ?st pq:P582 ?end } SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } }`;
+    const j = await getJson('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q), { headers: { Accept: 'application/sparql-results+json' }, timeout: 60000, retries: 1 });
+    for (const b of j.results.bindings) {
+      const t = String(b.ticker.value || '').toUpperCase().trim(), cik = parseInt(b.cik.value, 10), ex = WD_EXCHANGES[b.ex.value.split('/').pop()];
+      if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(t) || !(cik > 0) || !ex || have.has(t)) continue;
+      have.add(t); rows.push([t, cik, String(b.itemLabel ? b.itemLabel.value : '').slice(0, 120), ex]); added++;
+    }
+    wd = `Wikidata: ${added} more`;
+  } catch (e) { log('  wikidata failed', String(e.message).slice(0, 160)); }
+  rows.sort((x, y) => (x[0] < y[0] ? -1 : 1));
+  await writeJson('sec-tickers.json', { updated: iso(), source: `SEC EDGAR ticker list (copy of ${base.copied}) and ${wd}`, rows }, rows.length);
   return rows;
 }
 
@@ -103,7 +127,7 @@ async function auctions() {
 const FEEDS = [
   ['Federal Reserve', 'https://www.federalreserve.gov/feeds/press_all.xml'], ['ECB', 'https://www.ecb.europa.eu/rss/press.html'], ['Bank of England', 'https://www.bankofengland.co.uk/rss/news'],
   ['Reserve Bank of India', 'https://www.rbi.org.in/pressreleases_rss.xml'], ['Bank of Japan', 'https://www.boj.or.jp/en/rss/whatsnew.xml'], ['SEC', 'https://www.sec.gov/news/pressreleases.rss'],
-  ['CFTC', 'https://www.cftc.gov/RSS/RSSGP/rssgp.xml'], ['IMF', 'https://www.imf.org/en/News/rss?language=eng'], ['BIS', 'https://www.bis.org/doclist/all_pressrels.rss'], ['US Treasury', 'https://home.treasury.gov/news/press-releases/feed'],
+  ['CFTC', 'https://www.cftc.gov/RSS/RSSGP/rssgp.xml'], ['BIS', 'https://www.bis.org/doclist/all_pressrels.rss'],
 ];
 function parseFeed(xml, src) {
   const out = [], items = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || xml.match(/<entry[\s>][\s\S]*?<\/entry>/gi) || [];
@@ -155,7 +179,8 @@ async function calendar() {
     }
     return r;
   });
-  await tryAdd('BLS', async () => parseIcs(await get('https://www.bls.gov/schedule/news_release/bls.ics', { headers: { Accept: 'text/calendar,*/*' } }), 'BLS', 'US', 'https://www.bls.gov/schedule/'));
+  // BLS refuses GitHub-hosted runners, so its published schedule comes from pipeline/static.
+  await tryAdd('BLS (published schedule)', async () => (await readStatic('bls-schedule.json')).rows.map(([date, time, title]) => ({ date, time: time ? time + ' ET' : '', cc: 'US', title, src: 'BLS', url: 'https://www.bls.gov/schedule/' })));
   await tryAdd('BEA', async () => parseIcs(await get('https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics'), 'BEA', 'US', 'https://www.bea.gov/news/schedule'));
   await tryAdd('ECB', async () => {
     const t = decode(await get('https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html')), r = [];
@@ -196,219 +221,76 @@ async function imf() {
   await writeJson('imf-weo.json', { updated: iso(), source: 'IMF DataMapper (World Economic Outlook)', years, countries, indicators }, Object.keys(countries).length);
 }
 
-// ---------- US macro (FRED graph CSV, no key) ----------
-const FRED = [
-  ['CPIAUCSL', 'yoy', 'CPI inflation, year over year', '%', 'BLS via FRED'], ['CPILFESL', 'yoy', 'Core CPI, year over year', '%', 'BLS via FRED'], ['PCEPILFE', 'yoy', 'Core PCE prices, year over year', '%', 'BEA via FRED'],
-  ['UNRATE', 'lvl', 'Unemployment rate', '%', 'BLS via FRED'], ['PAYEMS', 'diff', 'Payrolls, monthly change', 'thousand jobs', 'BLS via FRED'], ['CES0500000003', 'yoy', 'Average hourly earnings, year over year', '%', 'BLS via FRED'],
-  ['ICSA', 'k', 'Initial jobless claims (weekly)', 'thousand', 'US Dept. of Labor via FRED'], ['GDPC1', 'qoq', 'Real GDP growth, annualized', '%', 'BEA via FRED'], ['INDPRO', 'yoy', 'Industrial production, year over year', '%', 'Federal Reserve via FRED'],
-  ['RSAFS', 'yoy', 'Retail sales, year over year', '%', 'Census via FRED'], ['HOUST', 'lvl', 'Housing starts', 'thousand, annual rate', 'Census via FRED'], ['FEDFUNDS', 'lvl', 'Fed funds rate (monthly average)', '%', 'Federal Reserve via FRED'],
-  ['T10Y2Y', 'lvl', '10-year minus 2-year Treasury spread', '%', 'Federal Reserve via FRED'], ['T10YIE', 'lvl', '10-year breakeven inflation', '%', 'Federal Reserve via FRED'], ['WALCL', 'bn', 'Fed balance sheet', '$ billion', 'Federal Reserve via FRED'], ['M2SL', 'yoy', 'M2 money supply, year over year', '%', 'Federal Reserve via FRED'],
+// ---------- US macro: BLS API v1 (no key) and FRED graph CSV (no key) ----------
+// [id, transform, label, unit, source]. BLS series come from the BLS public API; the rest from FRED.
+const BLS = [
+  ['CUSR0000SA0', 'yoy', 'CPI inflation, year over year', '%', 'BLS'], ['CUSR0000SA0L1E', 'yoy', 'Core CPI, year over year', '%', 'BLS'],
+  ['LNS14000000', 'lvl', 'Unemployment rate', '%', 'BLS'], ['CES0000000001', 'diff', 'Payrolls, monthly change', 'thousand jobs', 'BLS'],
+  ['CES0500000003', 'yoy', 'Average hourly earnings, year over year', '%', 'BLS'],
 ];
+const FRED = [
+  ['PCEPILFE', 'yoy', 'Core PCE prices, year over year', '%', 'BEA via FRED'], ['ICSA', 'k', 'Initial jobless claims (weekly)', 'thousand', 'US Dept. of Labor via FRED'],
+  ['GDPC1', 'qoq', 'Real GDP growth, annualized', '%', 'BEA via FRED'], ['INDPRO', 'yoy', 'Industrial production, year over year', '%', 'Federal Reserve via FRED'],
+  ['RSAFS', 'yoy', 'Retail sales, year over year', '%', 'Census via FRED'], ['HOUST', 'lvl', 'Housing starts', 'thousand, annual rate', 'Census via FRED'],
+  ['FEDFUNDS', 'lvl', 'Fed funds rate (monthly average)', '%', 'Federal Reserve via FRED'], ['T10Y2Y', 'lvl', '10-year minus 2-year Treasury spread', '%', 'Federal Reserve via FRED'],
+  ['T10YIE', 'lvl', '10-year breakeven inflation', '%', 'Federal Reserve via FRED'], ['WALCL', 'bn', 'Fed balance sheet', '$ billion', 'Federal Reserve via FRED'],
+  ['M2SL', 'yoy', 'M2 money supply, year over year', '%', 'Federal Reserve via FRED'],
+];
+function transform(id, tr, obs) {
+  const lagN = (n) => obs.slice(n).map((x, i) => [x[0], x[1], obs[i][1]]);
+  const per = id === 'GDPC1' ? 4 : id === 'ICSA' || id === 'WALCL' ? 52 : 12;
+  if (tr === 'yoy') obs = lagN(per).map(([d, v, p]) => [d, +((v / p - 1) * 100).toFixed(2)]);
+  else if (tr === 'diff') obs = lagN(1).map(([d, v, p]) => [d, +(v - p).toFixed(1)]);
+  else if (tr === 'qoq') obs = lagN(1).map(([d, v, p]) => [d, +((Math.pow(v / p, 4) - 1) * 100).toFixed(2)]);
+  else if (tr === 'k' || tr === 'bn') obs = obs.map(([d, v]) => [d, +(v / 1000).toFixed(1)]);
+  if (id === 'T10Y2Y' || id === 'T10YIE') { const byMonth = new Map(); for (const [d, v] of obs) byMonth.set(d.slice(0, 7), [d.slice(0, 7) + '-01', v]); obs = [...byMonth.values()]; }
+  return obs.slice(-130);
+}
+async function blsSeries() {
+  const y = now.getUTCFullYear();
+  const j = await getJson('https://api.bls.gov/publicAPI/v1/timeseries/data/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seriesid: BLS.map((b) => b[0]), startyear: String(y - 9), endyear: String(y) }) });
+  if (j.status !== 'REQUEST_SUCCEEDED') throw new Error('BLS API: ' + String(j.message || j.status).slice(0, 120));
+  const byId = new Map((j.Results.series || []).map((s) => [s.seriesID, s.data || []]));
+  return BLS.map(([id, tr, label, unit, src]) => {
+    const obs = (byId.get(id) || []).filter((d) => /^M(0[1-9]|1[0-2])$/.test(d.period) && num(d.value) != null).map((d) => [`${d.year}-${d.period.slice(1)}-01`, num(d.value)]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    return obs.length ? { id: tr === 'yoy' ? id + '_PC1' : id, label, unit, src, obs: transform(id, tr, obs) } : null;
+  }).filter(Boolean);
+}
 async function usMacro() {
-  const since = `${now.getUTCFullYear() - 11}-01-01`;
-  const series = (await pool(FRED, 3, async ([id, tr, label, unit, src]) => {
-    const csv = await get(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=${since}`);
-    let obs = csv.trim().split(/\r?\n/).slice(1).map((l) => l.split(',')).map(([d, v]) => [d, num(v)]).filter((x) => x[1] != null);
-    const lagN = (n) => obs.slice(n).map((x, i) => [x[0], x[1], obs[i][1]]);
-    const per = id === 'GDPC1' ? 4 : id === 'ICSA' || id === 'WALCL' ? 52 : 12;
-    if (tr === 'yoy') obs = lagN(per).map(([d, v, p]) => [d, +((v / p - 1) * 100).toFixed(2)]);
-    else if (tr === 'diff') obs = lagN(1).map(([d, v, p]) => [d, +(v - p).toFixed(1)]);
-    else if (tr === 'qoq') obs = lagN(1).map(([d, v, p]) => [d, +((Math.pow(v / p, 4) - 1) * 100).toFixed(2)]);
-    else if (tr === 'k') obs = obs.map(([d, v]) => [d, +(v / 1000).toFixed(1)]);
-    else if (tr === 'bn') obs = obs.map(([d, v]) => [d, +(v / 1000).toFixed(1)]);
-    if (id === 'T10Y2Y' || id === 'T10YIE') { const byMonth = new Map(); for (const [d, v] of obs) byMonth.set(d.slice(0, 7), [d.slice(0, 7) + '-01', v]); obs = [...byMonth.values()]; }
-    return { id: tr === 'yoy' ? id + '_PC1' : id, label, unit, src, obs: obs.slice(-130) };
-  })).filter(Boolean);
-  if (!series.length) throw new Error('no FRED series loaded');
-  await writeJson('us-macro.json', { updated: iso(), source: 'FRED (Federal Reserve Bank of St. Louis), public-domain government series', series }, series.length);
-  await writeCsv('us-macro', ['series', 'label', 'date', 'value', 'unit', 'source'], series.flatMap((s) => s.obs.map(([d, v]) => [s.id, s.label, d, v, s.unit, s.src])));
-}
-
-// ---------- universe of companies ----------
-async function universe() {
-  const tick = (await readOld('sec-tickers.json')) || { rows: await tickers() };
-  const byT = new Map(tick.rows.map((r) => [r[0], r]));
-  const want = new Set(tick.rows.filter((r) => /^(NYSE|Nasdaq|CBOE)$/i.test(r[3])).slice(0, 300).map((r) => r[0]));
-  try {
-    const hl = await (await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"type":"meta","dex":"xyz"}' })).json();
-    for (const u of hl.universe || []) want.add(u.name.replace(/^xyz:/, ''));
-  } catch (e) { log('  hyperliquid list failed', e.message); }
-  try {
-    const kr = await getJson('https://api.kraken.com/0/public/AssetPairs?aclass_base=tokenized_asset');
-    for (const k of Object.keys(kr.result || {})) { const m = /^([A-Z.]+)xUSD$/.exec(k); if (m) want.add(m[1]); }
-  } catch (e) { log('  kraken list failed', e.message); }
-  const list = [...want].map((t) => byT.get(t) || byT.get(t.replace('.', '-'))).filter(Boolean);
-  const uniq = [...new Map(list.map((r) => [r[1], r])).values()];
-  await writeJson('universe.json', { updated: iso(), rows: uniq.map((r) => [r[0], r[1], r[2], r[3]]) });
-  return uniq;
-}
-
-// ---------- fundamentals, holders and short volume per company ----------
-const CONCEPTS = {
-  rev: ['us-gaap:Revenues', 'us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax', 'us-gaap:SalesRevenueNet', 'us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax', 'ifrs-full:Revenue'],
-  gp: ['us-gaap:GrossProfit', 'ifrs-full:GrossProfit'], op: ['us-gaap:OperatingIncomeLoss', 'ifrs-full:ProfitLossFromOperatingActivities'],
-  ni: ['us-gaap:NetIncomeLoss', 'us-gaap:ProfitLoss', 'ifrs-full:ProfitLossAttributableToOwnersOfParent', 'ifrs-full:ProfitLoss'],
-  eps: ['us-gaap:EarningsPerShareDiluted', 'us-gaap:EarningsPerShareBasic', 'ifrs-full:DilutedEarningsLossPerShare', 'ifrs-full:BasicEarningsLossPerShare'],
-  rnd: ['us-gaap:ResearchAndDevelopmentExpense', 'ifrs-full:ResearchAndDevelopmentExpense'],
-  cfo: ['us-gaap:NetCashProvidedByUsedInOperatingActivities', 'ifrs-full:CashFlowsFromUsedInOperatingActivities'],
-  capex: ['us-gaap:PaymentsToAcquirePropertyPlantAndEquipment', 'ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'],
-  divps: ['us-gaap:CommonStockDividendsPerShareDeclared', 'us-gaap:CommonStockDividendsPerShareCashPaid'],
-  shares: ['us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding', 'us-gaap:WeightedAverageNumberOfSharesOutstandingBasic'],
-  assets: ['us-gaap:Assets', 'ifrs-full:Assets'], liab: ['us-gaap:Liabilities', 'ifrs-full:Liabilities'],
-  equity: ['us-gaap:StockholdersEquity', 'us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest', 'ifrs-full:EquityAttributableToOwnersOfParent', 'ifrs-full:Equity'],
-  cash: ['us-gaap:CashAndCashEquivalentsAtCarryingValue', 'us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents', 'ifrs-full:CashAndCashEquivalents'],
-  debt: ['us-gaap:LongTermDebtNoncurrent', 'us-gaap:LongTermDebt', 'ifrs-full:NoncurrentPortionOfNoncurrentBorrowings', 'ifrs-full:LongtermBorrowings'],
-};
-const INSTANT = new Set(['assets', 'liab', 'equity', 'cash', 'debt']);
-// Facts of one metric: the first concept that reports the latest period wins.
-function factsOf(facts, key) {
-  let best = null;
-  for (const c of CONCEPTS[key]) {
-    const [tax, name] = c.split(':'), node = facts[tax] && facts[tax][name]; if (!node) continue;
-    const units = node.units || {}, unit = key === 'eps' || key === 'divps' ? Object.keys(units).find((u) => u.includes('/shares')) : key === 'shares' ? 'shares' : Object.keys(units).find((u) => !u.includes('shares') && u !== 'pure');
-    const list = unit ? units[unit] : null; if (!list || !list.length) continue;
-    const latest = list.reduce((m, f) => (f.end > m ? f.end : m), '');
-    if (!best || latest > best.latest) best = { list, unit, latest };
-  }
-  return best;
-}
-function fundamentals(cf) {
-  const facts = cf.facts || {}, F = {}; let currency = 'USD';
-  for (const k of Object.keys(CONCEPTS)) { F[k] = factsOf(facts, k); if (k === 'rev' && F[k] && !F[k].unit.includes('/')) currency = F[k].unit; }
-  const anchor = F.rev || F.ni; if (!anchor) return null;
-  const dur = (f) => (f.start ? (Date.parse(f.end) - Date.parse(f.start)) / 86400000 : 0);
-  const periods = (quarter) => {
-    const re = quarter ? /^CY\d{4}Q[1-4]$/ : /^CY\d{4}$/, out = new Map();
-    for (const f of anchor.list) if (f.frame && re.test(f.frame)) out.set(f.end, { end: f.end, frame: f.frame });
-    return [...out.values()].sort((a, b) => (a.end < b.end ? -1 : 1)).slice(quarter ? -12 : -10);
-  };
-  const pick = (key, p, quarter) => {
-    const x = F[key]; if (!x) return null;
-    let cands = INSTANT.has(key) ? x.list.filter((f) => f.end === p.end) : x.list.filter((f) => f.frame === p.frame || (f.end === p.end && (quarter ? dur(f) > 80 && dur(f) < 100 : dur(f) > 340 && dur(f) < 380)));
-    if (!cands.length && INSTANT.has(key)) return null;
-    cands.sort((a, b) => (a.filed < b.filed ? 1 : -1));
-    return cands.length ? cands[0].val : null;
-  };
-  const build = (quarter) => periods(quarter).map((p) => {
-    const row = { end: p.end, fy: +p.end.slice(0, 4) };
-    if (quarter) { row.fp = 'Q' + p.frame.slice(-1); row.fy = +p.frame.slice(2, 6); }
-    for (const k of Object.keys(CONCEPTS)) row[k] = pick(k, p, quarter);
-    return row;
-  });
-  const so = facts.dei && facts.dei.EntityCommonStockSharesOutstanding && facts.dei.EntityCommonStockSharesOutstanding.units.shares;
-  const lastSo = so && so.length ? so.reduce((m, f) => (f.end > m.end ? f : m)) : null;
-  return { currency, annual: build(false), quarterly: build(true), sharesOut: lastSo ? lastSo.val : null, sharesOutDate: lastSo ? lastSo.end : null };
-}
-const HOLDER_FORMS = /^(SC 13[DG]|SCHEDULE 13[DG])(\/A)?$/;
-async function holdersOf(cik, sub) {
-  const r = sub.filings.recent, out = [], seenAcc = new Set();
-  for (let i = 0; i < r.form.length && out.length < 6; i++) {
-    if (!HOLDER_FORMS.test(r.form[i]) || seenAcc.has(r.accessionNumber[i])) continue;
-    seenAcc.add(r.accessionNumber[i]);
-    const acc = r.accessionNumber[i], dir = `https://www.sec.gov/Archives/edgar/data/${+cik}/${acc.replace(/-/g, '')}/`;
+  const old = await readOld('us-macro.json'), oldById = new Map(((old && old.series) || []).map((s) => [s.id, s]));
+  const keyOf = ([id, tr]) => (tr === 'yoy' ? id + '_PC1' : id);
+  let bls = [];
+  try { bls = await blsSeries(); } catch (e) { log('  BLS API failed', String(e.message).slice(0, 160)); }
+  // FRED often refuses GitHub-hosted runners: stop at the first refusal and keep the last good values.
+  const since = `${now.getUTCFullYear() - 11}-01-01`, fred = [];
+  let refused = false;
+  for (const [id, tr, label, unit, src] of FRED) {
+    if (refused) break;
     try {
-      const h = await get(`${dir}${acc}-index.htm`, { retries: 1 });
-      const names = [...h.matchAll(/<span class="companyName">([^<(]+?)\s*\(Filed by\)/g)].map((m) => decode(m[1]));
-      for (const n of names) out.push({ name: n.replace(/\s+/g, ' '), form: r.form[i].replace('SC ', 'Schedule '), date: r.filingDate[i], url: dir });
-    } catch (_) { /* skip this filing */ }
+      const csv = await get(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=${since}`, { retries: 0, timeout: 20000 });
+      const obs = csv.trim().split(/\r?\n/).slice(1).map((l) => l.split(',')).map(([d, v]) => [d, num(v)]).filter((x) => x[1] != null);
+      if (obs.length) fred.push({ id: keyOf([id, tr]), label, unit, src, obs: transform(id, tr, obs) });
+    } catch (e) { if (/HTTP 403/.test(e.message)) refused = true; log('  FRED', id, String(e.message).slice(-60)); }
   }
-  const byName = new Map(); for (const h of out) if (!byName.has(h.name)) byName.set(h.name, h);
-  return [...byName.values()];
-}
-async function finraHistory(days = 40) {
-  const files = [], bySym = new Map();
-  for (let back = 0; files.length < days && back < days * 2; back++) {
-    const d = new Date(Date.now() - back * 86400000), wd = d.getUTCDay(); if (wd === 0 || wd === 6) continue;
-    files.push(ymd(d).replace(/-/g, ''));
-  }
-  const texts = await pool(files, 4, (f) => get(`https://cdn.finra.org/equity/regsho/daily/CNMSshvol${f}.txt`, { retries: 1 }));
-  texts.forEach((txt, i) => {
-    if (!txt) return; const date = `${files[i].slice(0, 4)}-${files[i].slice(4, 6)}-${files[i].slice(6)}`;
-    for (const line of txt.split('\n').slice(1)) { const c = line.split('|'); if (c.length < 5 || !c[1]) continue; if (!bySym.has(c[1])) bySym.set(c[1], []); bySym.get(c[1]).push([date, Math.round(num(c[2])), Math.round(num(c[4]))]); }
-  });
-  for (const v of bySym.values()) v.sort((a, b) => (a[0] < b[0] ? -1 : 1));
-  return bySym;
-}
-async function companies() {
-  const uni = await universe(), sv = await finraHistory().catch((e) => { log('  finra failed', e.message); return new Map(); });
-  log(`  ${uni.length} companies`);
-  const screener = [];
-  await pool(uni, 2, async ([t, cik, name, ex]) => {
-    const pad = String(cik).padStart(10, '0');
-    let cf = null, sub = null;
-    try { cf = await getJson(`https://data.sec.gov/api/xbrl/companyfacts/CIK${pad}.json`, { timeout: 60000 }); } catch (e) { if (!/404/.test(e.message)) throw e; }
-    try { sub = await getJson(`https://data.sec.gov/submissions/CIK${pad}.json`); } catch (_) { /* optional */ }
-    const fa = cf ? fundamentals(cf) : null;
-    const holders = sub ? await holdersOf(cik, sub) : [];
-    const doc = { t, cik, name, exchange: ex, updated: iso(), currency: fa ? fa.currency : 'USD', annual: fa ? fa.annual : [], quarterly: fa ? fa.quarterly : [], sharesOut: fa ? fa.sharesOut : null, sharesOutDate: fa ? fa.sharesOutDate : null, holders, shortvol: sv.get(t.replace(/-/g, '.')) || sv.get(t) || [] };
-    await writeJson(`company/${t}.json`, doc);
-    const a = doc.annual, last = a[a.length - 1], prev = a[a.length - 2];
-    if (last) screener.push({ t, name, ex, currency: doc.currency, fy: last.fy, rev: last.rev, revPrev: prev ? prev.rev : null, ni: last.ni, eps: last.eps, equity: last.equity, assets: last.assets, debt: last.debt, cash: last.cash, cfo: last.cfo, capex: last.capex, divps: last.divps, shares: doc.sharesOut || last.shares });
-  });
-  screener.sort((x, y) => (y.rev || 0) - (x.rev || 0));
-  await writeJson('screener.json', { updated: iso(), source: 'SEC EDGAR XBRL company facts', rows: screener }, screener.length);
-  const cols = ['t', 'name', 'ex', 'currency', 'fy', 'rev', 'revPrev', 'ni', 'eps', 'equity', 'assets', 'debt', 'cash', 'cfo', 'capex', 'divps', 'shares'];
-  await writeCsv('screener', cols, screener.map((r) => cols.map((c) => r[c])));
-  manifest.files['company/*.json'] = { updated: iso(), ok: true, rows: uni.length };
-}
-
-// ---------- insider trades and IPO filings from EDGAR's daily index ----------
-function parseIndex(text) {
-  const out = []; let body = false;
-  for (const line of text.split('\n')) {
-    if (!body) { if (/^-{20,}/.test(line)) body = true; continue; }
-    const m = /^(\S.*?)\s{2,}(.*?)\s{2,}(\d+)\s+(\d{8})\s+(edgar\/\S+)\s*$/.exec(line);
-    if (m) out.push({ form: m[1].trim(), name: m[2].trim(), cik: +m[3], date: `${m[4].slice(0, 4)}-${m[4].slice(4, 6)}-${m[4].slice(6)}`, file: m[5] });
-  }
-  return out;
-}
-const xv = (x, name) => { const m = new RegExp(`<${name}>\\s*(?:<value>)?\\s*([^<]*)`, 'i').exec(x); return m ? m[1].trim() : ''; };
-function parseForm4(txt, url) {
-  const xml = (/<ownershipDocument>[\s\S]*?<\/ownershipDocument>/i.exec(txt) || [])[0]; if (!xml) return [];
-  const t = xv(xml, 'issuerTradingSymbol').toUpperCase(), owner = decode(xv(xml, 'rptOwnerName'));
-  const dir = /^(1|true)$/i.test(xv(xml, 'isDirector')), ten = /^(1|true)$/i.test(xv(xml, 'isTenPercentOwner')), title = decode(xv(xml, 'officerTitle'));
-  const role = title || (dir ? 'Director' : ten ? '10% owner' : 'Insider');
-  const out = [];
-  for (const tx of xml.match(/<nonDerivativeTransaction>[\s\S]*?<\/nonDerivativeTransaction>/gi) || []) {
-    const code = xv(tx, 'transactionCode'); if (code !== 'P' && code !== 'S') continue;
-    const shares = num(xv(tx, 'transactionShares')), price = num(xv(tx, 'transactionPricePerShare'));
-    out.push({ date: xv(tx, 'transactionDate').slice(0, 10), t, issuer: decode(xv(xml, 'issuerName')), owner, role, code, shares, price, value: shares && price ? Math.round(shares * price) : null, after: num(xv(tx, 'sharesOwnedFollowingTransaction')), url });
-  }
-  return out;
-}
-async function edgar() {
-  const uniDoc = await readOld('universe.json'), uni = uniDoc ? uniDoc.rows : await universe(), ciks = new Set(uni.map((r) => +r[1]));
-  const old = (await readOld('insiders.json')) || { rows: [], days: [] }, oldIpo = (await readOld('ipos.json')) || { rows: [] };
-  const done = new Set(old.days || []), days = [];
-  for (let back = 1; back <= 6; back++) { const d = new Date(Date.now() - back * 86400000), wd = d.getUTCDay(); if (wd !== 0 && wd !== 6 && !done.has(ymd(d))) days.push(ymd(d)); }
-  let rows = old.rows.slice(), ipos = oldIpo.rows.slice(); const finished = [...done];
-  for (const day of days) {
-    const [y, m] = day.split('-'), q = Math.floor((+m - 1) / 3) + 1;
-    let idx; try { idx = parseIndex(await get(`https://www.sec.gov/Archives/edgar/daily-index/${y}/QTR${q}/form.${day.replace(/-/g, '')}.idx`, { retries: 1 })); } catch (e) { log('  no index for', day); continue; }
-    for (const f of idx) if (f.form === 'S-1' || f.form === 'F-1') { const acc = f.file.split('/').pop().replace('.txt', ''); ipos.push({ date: f.date, form: f.form, name: f.name, cik: f.cik, url: `https://www.sec.gov/Archives/edgar/data/${f.cik}/${acc.replace(/-/g, '')}/` }); }
-    const f4 = [...new Map(idx.filter((f) => f.form === '4' && ciks.has(f.cik)).map((f) => [f.file, f])).values()];
-    log(`  ${day}: ${f4.length} Form 4 filings for the universe, ${idx.filter((f) => f.form === 'S-1' || f.form === 'F-1').length} S-1/F-1`);
-    const got = await pool(f4, 2, async (f) => { const acc = f.file.split('/').pop().replace('.txt', ''); return parseForm4(await get('https://www.sec.gov/Archives/' + f.file, { retries: 1 }), `https://www.sec.gov/Archives/edgar/data/${f.cik}/${acc.replace(/-/g, '')}/`); });
-    rows.push(...got.flat().filter(Boolean)); finished.push(day);
-  }
-  const cut = ymd(new Date(Date.now() - 31 * 86400000)), seen = new Set();
-  rows = rows.filter((r) => r.date >= cut && r.t).filter((r) => { const k = `${r.url}|${r.date}|${r.shares}|${r.code}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => (a.date < b.date ? 1 : -1));
-  const ipoCut = ymd(new Date(Date.now() - 61 * 86400000)), seenIpo = new Set();
-  ipos = ipos.filter((r) => r.date >= ipoCut).filter((r) => { if (seenIpo.has(r.url)) return false; seenIpo.add(r.url); return true; }).sort((a, b) => (a.date < b.date ? 1 : -1));
-  await writeJson('insiders.json', { updated: iso(), source: 'SEC EDGAR Form 4 (open-market purchases P and sales S)', days: finished.filter((d) => d >= cut).sort(), rows }, rows.length);
-  await writeJson('ipos.json', { updated: iso(), source: 'SEC EDGAR daily index (S-1 and F-1)', rows: ipos }, ipos.length);
-  await writeCsv('insiders', ['trade_date', 'ticker', 'issuer', 'insider', 'role', 'type', 'shares', 'price', 'value', 'owned_after', 'filing'], rows.map((r) => [r.date, r.t, r.issuer, r.owner, r.role, r.code === 'P' ? 'buy' : 'sell', r.shares, r.price, r.value, r.after, r.url]));
-  await writeCsv('ipos', ['filed', 'form', 'company', 'cik', 'filing'], ipos.map((r) => [r.date, r.form, r.name, r.cik, r.url]));
+  const fresh = new Map(bls.concat(fred).map((s) => [s.id, s]));
+  const series = BLS.concat(FRED).map((d) => fresh.get(keyOf(d)) || (oldById.get(keyOf(d)) ? { ...oldById.get(keyOf(d)), stale: true } : null)).filter(Boolean);
+  if (!fresh.size) throw new Error('neither BLS nor FRED answered' + (series.length ? ' (kept the last good file)' : ''));
+  const stale = series.filter((s) => s.stale).length;
+  await writeJson('us-macro.json', { updated: iso(), source: 'BLS public API and FRED (Federal Reserve Bank of St. Louis); public-domain government series', series }, series.length);
+  await writeCsv('us-macro', ['series', 'label', 'date', 'value', 'unit', 'source'], series.flatMap((s) => s.obs.map(([d, v]) => [s.id, s.label, d, v, s.unit, s.src])));
+  if (refused || fresh.size < BLS.length + FRED.length) throw new Error(`${fresh.size} of ${BLS.length + FRED.length} series refreshed${stale ? `, ${stale} kept from the last run` : ''}; retrying next run`);
 }
 
 // ---------- run what is due ----------
 const JOBS = [
   ['press', 'press.json', 30, press], ['treasury', 'treasury-curve.json', 120, treasury], ['auctions', 'auctions-upcoming.json', 360, auctions],
   ['tickers', 'sec-tickers.json', 1440, tickers], ['calendar', 'calendar.json', 720, calendar], ['usmacro', 'us-macro.json', 720, usMacro],
-  ['imf', 'imf-weo.json', 10080, imf], ['companies', 'screener.json', 1380, companies], ['edgar', 'insiders.json', 720, edgar],
+  ['imf', 'imf-weo.json', 10080, imf],
 ];
 await mkdir(DIR, { recursive: true });
 manifest = (await readOld('manifest.json')) || manifest;
+// Forget datasets this job no longer makes.
+for (const k of Object.keys(manifest.files)) if (!JOBS.some((j) => j[1] === k)) delete manifest.files[k];
 let failures = 0;
 for (const [name, out, maxAgeMin, fn] of JOBS) {
   if (ONLY.length && !ONLY.includes(name)) continue;

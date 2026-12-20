@@ -4,8 +4,8 @@
 
 **A free, open-source Bloomberg Terminal alternative, written in Anthropic's [Rattle](https://github.com/anthropics/rattle).**
 
-Stocks, world indices, FX, commodities, rates, macro, crypto, SEC filings and news from **190+ countries**, in one page of **about 200 KB**.<br>
-**34 Bloomberg-style commands · 46 free data sources · 0 API keys · 0 signups · $0.**
+Stocks, world indices, FX, commodities, rates, macro, crypto, SEC filings and news from **190+ countries**, in one page of **about 190 KB**.<br>
+**30 Bloomberg-style commands · 47 free data sources · 0 API keys · 0 signups · $0.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-16c784)](LICENSE)
 [![Written in Rattle](https://img.shields.io/badge/written%20in-Rattle-d97757)](https://github.com/anthropics/rattle)
@@ -27,11 +27,11 @@ Stocks, world indices, FX, commodities, rates, macro, crypto, SEC filings and ne
 |---|---|
 | Price of a Bloomberg Terminal | about **$27,000** a year per seat |
 | Price of Terminal Zero | **$0**, no account, no card, no API key |
-| Bloomberg-style commands | **34**, from `WEI` and `ECO` to `DES`, `FA`, `PHDC` and `OMON` |
-| Free data sources | **46**: 35 your browser reads live, 11 more in snapshots refreshed every 30 minutes to every night |
+| Bloomberg-style commands | **30**, from `WEI` and `ECO` to `DES`, `EQS`, `COMP` and `OMON` |
+| Free data sources | **47**: 35 your browser reads live, 12 more in snapshots refreshed every 30 minutes to once a week |
 | Markets with a live price | **158** stock, index, commodity, FX and pre-IPO markets, **300+** tokenized US stocks and ETFs, **230+** crypto perpetuals |
 | Coverage | **190+** countries' economies, **166** currencies, **38** stock exchanges' hours, **40+** central bank policy rates |
-| The whole terminal | **one HTML page of about 200 KB** (about 67 KB compressed), no framework, no CDN, no trackers |
+| The whole terminal | **one HTML page of about 190 KB** (about 65 KB compressed), no framework, no CDN, no trackers |
 | Rattle source | **about 2,600 lines** in 9 crates and their tests |
 
 ## Why Terminal Zero
@@ -61,17 +61,13 @@ Type a command in the bar at the top (press `/` to jump there), like `NVDA DES`,
 | `BTMM` | SOFR, EFFR and repo rates with a one-year SOFR chart; policy rates for 40+ central banks; Bank of Canada, Norges Bank and Brazil's Selic straight from the source; Treasury auction results and upcoming auctions; US debt to the penny | NY Fed, BIS, Bank of Canada, Norges Bank, Banco Central do Brasil, US Treasury Fiscal Data, TreasuryDirect |
 | `YCRV` | US Treasury curve today, a month ago and a year ago; euro-area AAA curve; Canada; 2s10s and 3m10y spreads | US Treasury, ECB, Bank of Canada |
 | `WIRP` | Odds of each Fed decision and of economy events | Kalshi, Polymarket, Manifold, NY Fed |
-| `ECST` | Any country's economy (GDP growth, inflation, unemployment, debt, current account, GDP per person, policy rate) with IMF forecasts; a sortable table of every country; 16 US series (CPI, core PCE, payrolls, claims, GDP, Fed balance sheet…); EU inflation by country; OECD leading indicators | World Bank, IMF, FRED, BLS, BEA, Eurostat, OECD, BIS |
-| `ECO` | Economic calendar: FOMC, ECB and Bank of England decisions, BLS and BEA releases, Treasury auctions; public holidays worldwide this week | Federal Reserve, ECB, Bank of England, BLS, BEA, TreasuryDirect, Nager.Date |
-| `DES` | Company profile: industry, headquarters, fiscal year, market cap, revenue, profit, P/E, Wikipedia summary and links | SEC EDGAR, Wikipedia, snapshots |
-| `FA` | Ten years of annual and twelve quarters of income, cash flow and balance sheet, with margins, free cash flow and return on equity | SEC XBRL filings (snapshot) |
-| `DVD` | Dividends per share by year, yield and payout ratio | SEC XBRL filings (snapshot) |
-| `EQS` | Screener with a filter language: `mcap > 10e9 and pe < 30 and margin > 10%` over market cap, P/E, P/S, P/B, revenue growth, margins, ROE, FCF margin, debt/equity and dividend yield | SEC XBRL (snapshot), Hyperliquid, Kraken |
-| `CF` | Every SEC filing for a company, filterable by form (10-K, 10-Q, 8-K, Form 4, S-1, proxy, 13D/13G…), with 8-K items in plain words | SEC EDGAR |
-| `PHDC` | Insider buys and sells (Form 4) for the last 30 days, with "cluster buys" when 2+ insiders buy | SEC EDGAR (snapshot) |
-| `HDS` | Investors who reported owning 5% or more (Schedules 13D and 13G) | SEC EDGAR (snapshot) |
-| `SI` | Daily short-sale volume ratio, 40-day history, and today's highest ratios | FINRA |
-| `ECDR` | New IPO registrations (S-1 and F-1) and pre-IPO prices for OpenAI, Anthropic, SpaceX and others | SEC EDGAR (snapshot), Hyperliquid |
+| `ECST` | Any country's economy (GDP growth, inflation, unemployment, debt, current account, GDP per person, policy rate) with IMF forecasts; a sortable table of every country; 16 US series (CPI, core CPI, payrolls, wages, unemployment, core PCE, claims, GDP, Fed balance sheet…); EU inflation by country; OECD leading indicators | World Bank, IMF, BLS, FRED, Eurostat, OECD, BIS |
+| `ECO` | Economic calendar: FOMC, ECB and Bank of England decisions, BLS releases (CPI, jobs, PPI…) and BEA releases (GDP, PCE…), Treasury auctions; public holidays worldwide this week | Federal Reserve, ECB, Bank of England, BLS, BEA, TreasuryDirect, Nager.Date |
+| `DES` | Company profile: tracking price, industry, headquarters, fiscal year, former names, Wikipedia summary, and links to the latest 10-K and 10-Q | SEC EDGAR, Wikipedia, Hyperliquid, Kraken |
+| `EQS` | Market screener with a filter language, like `chg > 3% and vol > 5e6`, over price, 24-hour change, volume, open interest and funding, for stocks, ETFs, indices, commodities, FX, pre-IPO and crypto | Hyperliquid, Kraken |
+| `CF` | A company's SEC filings, filterable by form (10-K, 10-Q, 8-K, Form 4, S-1, proxy, 13D/13G…), with 8-K items in plain words | SEC EDGAR |
+| `SI` | A stock's short-sale volume ratio for the latest trading day, and the day's highest ratios | FINRA |
+| `ECDR` | Pre-IPO prices for OpenAI, Anthropic, SpaceX and other private companies, with volume and open interest | Hyperliquid |
 | `OMON` | BTC, ETH, SOL and XRP option chains with bid, ask, implied volatility, Black-Scholes delta, the volatility smile and DVOL | Deribit |
 | `CRYPTO` | Market cap and dominance, Fear & Greed, Bitcoin fees and hashrate, top 100 coins, funding rates and open interest across exchanges, prices across exchanges, DeFi TVL, stablecoins, DEX volume | CoinGecko, alternative.me, mempool.space, Hyperliquid, Bybit, Binance, Coinbase, Kraken, DefiLlama |
 | `N` | News: markets stories, central bank and regulator press releases, world news, US rules | Hacker News, Fed, ECB, Bank of England, RBI, Bank of Japan, SEC, CFTC, IMF, BIS, US Treasury, GDELT, Federal Register |
@@ -95,7 +91,12 @@ Every source is free and needs no account or key.
 
 **Read live by your browser (35):** [Hyperliquid](https://hyperliquid.xyz) (trade[XYZ] stock, index, commodity, FX and pre-IPO markets, and crypto perps) · [Kraken](https://www.kraken.com) (FX majors and xStocks) · [Binance](https://www.binance.com) spot and futures · [Bybit](https://www.bybit.com) · [Coinbase](https://www.coinbase.com) · [Deribit](https://www.deribit.com) · [CoinGecko](https://www.coingecko.com) · [DefiLlama](https://defillama.com) · [mempool.space](https://mempool.space) · [alternative.me](https://alternative.me/crypto/fear-and-greed-index/) · [gold-api.com](https://gold-api.com) · [ExchangeRate-API](https://www.exchangerate-api.com) · [Frankfurter](https://frankfurter.dev) · [European Central Bank](https://data.ecb.europa.eu) · [Bank of Canada](https://www.bankofcanada.ca/valet/) · [Norges Bank](https://www.norges-bank.no) · [Banco Central do Brasil](https://www.bcb.gov.br) · [Federal Reserve Bank of New York](https://markets.newyorkfed.org) · [US Treasury Fiscal Data](https://fiscaldata.treasury.gov) · [Bank for International Settlements](https://data.bis.org) · [World Bank](https://data.worldbank.org) · [OECD](https://data-explorer.oecd.org) · [Eurostat](https://ec.europa.eu/eurostat) · [Manifold](https://manifold.markets) · [Polymarket](https://polymarket.com) · [Kalshi](https://kalshi.com) · [Hacker News](https://news.ycombinator.com) · [GDELT](https://www.gdeltproject.org) · [Federal Register](https://www.federalregister.gov) · [SEC EDGAR](https://www.sec.gov/edgar) · [FINRA](https://www.finra.org) · [Wikipedia](https://www.wikipedia.org) · [Open-Meteo](https://open-meteo.com) · [Nager.Date](https://date.nager.at)
 
-**In the snapshots (11 more):** some public data can't be read by a browser, because the source doesn't allow it. A [GitHub Actions job](.github/workflows/site.yml) fetches it and publishes small JSON and CSV files next to the page: SEC XBRL fundamentals, Form 4 insider trades, Schedule 13D/13G holders and S-1/F-1 filings; the US Treasury yield curve and TreasuryDirect auctions; [FRED](https://fred.stlouisfed.org) series from the BLS, BEA, Census and the Fed; the [IMF](https://www.imf.org/external/datamapper) World Economic Outlook; release calendars from the [Federal Reserve](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm), [BLS](https://www.bls.gov/schedule/), [BEA](https://www.bea.gov/news/schedule), [ECB](https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html) and [Bank of England](https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates); and press releases from the Fed, ECB, Bank of England, Reserve Bank of India, Bank of Japan, SEC, CFTC, IMF, BIS and US Treasury. The job republishes public data only (press releases as headline, date and link), and it runs with no secrets.
+**In the snapshots (12 more):** some public data can't be read by a browser, because the source doesn't allow it. A [GitHub Actions job](.github/workflows/site.yml) fetches it and publishes small JSON and CSV files next to the page: the [US Treasury](https://home.treasury.gov/resource-center/data-chart-center/interest-rates) yield curve and [TreasuryDirect](https://www.treasurydirect.gov) auctions; [BLS](https://www.bls.gov/developers/) series from its public API; [FRED](https://fred.stlouisfed.org) series from the BEA, Census, Labor Department and the Fed; the [IMF](https://www.imf.org/external/datamapper) World Economic Outlook; release calendars from the [Federal Reserve](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm), [BLS](https://www.bls.gov/schedule/), [BEA](https://www.bea.gov/news/schedule), [ECB](https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html) and [Bank of England](https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates); press release headlines from the Fed, ECB, Bank of England, [Reserve Bank of India](https://www.rbi.org.in), [Bank of Japan](https://www.boj.or.jp/en/), SEC, [CFTC](https://www.cftc.gov) and BIS; and a ticker-to-CIK map for SEC EDGAR, built from the SEC's ticker list and [Wikidata](https://www.wikidata.org). The job republishes public data only (press releases as headline, date and link), and it runs with no secrets.
+
+**Where GitHub's servers are refused.** The SEC, the BLS website and, on some runs, FRED refuse requests from GitHub-hosted servers. Terminal Zero works around this without hiding it:
+- The SEC ticker list and the BLS release schedule start from copies saved in [`pipeline/static/`](pipeline/static) on 20 December 2026. The BLS copy covers releases through December 2027; check [bls.gov/schedule](https://www.bls.gov/schedule/) for changes. Company pages always confirm the ticker against the company's own SEC record, which your browser loads live.
+- BLS series come from the BLS public API, which does answer.
+- When FRED refuses a run, its series keep their last good values, the panel says so, and the job tries again 30 minutes later.
 
 **About the prices.** Stocks, indices, FX and commodities come from markets that *track* the real asset: Hyperliquid perpetuals and Kraken xStocks (tokenized stocks backed one-for-one). During exchange hours they stay close to the official price; when the exchange is closed they keep trading on their own. They are not official exchange quotes, and every panel that shows them says so.
 
@@ -111,7 +112,10 @@ The page shows a short note about this to visitors whose clock is set to India t
 
 ## What isn't here, and why
 
-Terminal Zero only includes what is free with no key and no signup. These need a paid plan or an account, so they are left out rather than half-done: official real-time exchange quotes, stock option chains, analyst estimates and price targets, earnings call transcripts, forward earnings dates, consensus forecasts for economic releases, CME FedWatch, and newswires such as Reuters or Dow Jones. NSE and BSE don't offer free public access either.
+Terminal Zero only includes what is free with no key and no signup, and works today. Left out rather than half-done:
+
+- **Need a paid plan or an account:** official real-time exchange quotes, stock option chains, analyst estimates and price targets, earnings call transcripts, forward earnings dates, consensus forecasts for economic releases, CME FedWatch, and newswires such as Reuters or Dow Jones. NSE and BSE don't offer free public access either.
+- **Free, but out of reach:** company financial statements and dividends (SEC XBRL), insider trades (Form 4 details), 5% holders by name (13D/13G) and lists of new IPO filings. The SEC publishes all of it for free, but its XBRL and filing archives can't be read by a browser, and the SEC refuses GitHub's servers, so there's no free way to deliver them on a hosted page. You can still open every one of those filings from `CF`.
 
 ## Spreadsheets
 
@@ -121,7 +125,7 @@ The snapshot datasets refresh on their own, so you can pull them straight into a
 =IMPORTDATA("https://ritonchain.github.io/terminal-zero/data/csv/treasury-curve.csv")
 ```
 
-Also available: `screener.csv`, `insiders.csv`, `ipos.csv`, `us-macro.csv`, `calendar.csv` and `press.csv`. The `BBXL` panel lists them all with copy buttons. In Excel use *Data → From Web*.
+Also available: `us-macro.csv`, `calendar.csv` and `press.csv`. The `BBXL` panel lists them all with copy buttons. In Excel use *Data → From Web*.
 
 ## Run it natively
 
@@ -177,7 +181,8 @@ docker run --rm -p 127.0.0.1:8080:8080 -v tz-data:/data terminal-zero
 - **No cross-site requests.** Every `POST` must carry the `X-Terminal-Zero` header, and its `Origin` (when the browser sends one) must be the server itself. A page on another site can't send that header without the server's permission, which it never gives.
 - **Token for shared networks.** If you listen on `0.0.0.0`, set `TERMINAL_ZERO_TOKEN`; the server warns you if you don't.
 - **Bounded and strict.** At most 64 connections at once; requests must arrive within 15 seconds with headers under 16 KB and bodies under 2 MB; the JSON reader refuses deep nesting and non-finite numbers; every list the API accepts has a size limit.
-- **A data job with no secrets.** The snapshot workflow can only read this repository and publish its Pages site. Its actions are pinned to exact commits, and it identifies itself to the SEC as their fair-access policy asks.
+- **A data job with no secrets.** The snapshot workflow can only read this repository and publish its Pages site. Its actions are pinned to exact commits, and every request it makes names Terminal Zero and a contact address.
+- **Links from data are checked.** Headlines, filings and odds come from outside sources, so the page only turns their links into `http` or `https` links, never scripts.
 
 ## Tests
 
@@ -199,7 +204,7 @@ crates/
 ├── time/        Civil dates, daylight-saving rules, and the sessions of 38 exchanges
 ├── portfolio/   Average-cost paper portfolio in fixed-point money (i128 products)
 ├── alerts/      Price, percent-move and funding alerts
-├── commands/    The command line: 34 functions and their aliases
+├── commands/    The command line: 30 functions and their aliases
 ├── screener/    The screener's filter language
 └── server/      HTTP/1.1 server, the calculation and storage API, the embedded page
 tests/           Conformance tests (rattle_test)

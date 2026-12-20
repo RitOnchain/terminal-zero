@@ -55,7 +55,7 @@
     wiki: ['Wikipedia', 'Company summaries (CC BY-SA)', 'https://www.wikipedia.org'],
     meteo: ['Open-Meteo', 'Weather forecasts', 'https://open-meteo.com'],
     nager: ['Nager.Date', 'Public holidays, 100+ countries', 'https://date.nager.at'],
-    snap: ['Terminal Zero snapshots', 'SEC fundamentals, insiders, holders, IPOs, US yield curve, calendar, press releases, IMF, US macro', 'https://github.com/RitOnchain/terminal-zero/tree/main/pipeline'],
+    snap: ['Terminal Zero snapshots', 'US Treasury yield curve and auctions, BLS and FRED series, IMF outlook, release calendar, central bank press releases, SEC ticker map', 'https://github.com/RitOnchain/terminal-zero/tree/main/pipeline'],
   };
   const status = {};
   for (const id of Object.keys(SOURCES)) status[id] = { state: 'idle', at: 0, error: '' };
