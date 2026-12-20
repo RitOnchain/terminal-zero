@@ -375,7 +375,10 @@
   function resolve(input) {
     const s = String(input || '').toUpperCase().replace(/^XYZ:/, '');
     const fx = s.replace('/', '');
-    if (/^[A-Z]{6}$/.test(fx) && FX_PAIRS.includes(fx)) return { id: 'fx:' + fx, sym: fx, kind: 'fx', src: 'kraken', pair: fx, name: fx.slice(0, 3) + '/' + fx.slice(3) };
+    if (/^[A-Z]{6}$/.test(fx) && FX_PAIRS.includes(fx)) {
+      const f = universe.fx.find((r) => r.sym === fx);
+      return { id: 'fx:' + fx, sym: fx, kind: 'fx', src: 'kraken', pair: fx, name: fx.slice(0, 3) + '/' + fx.slice(3), ...(f ? { last: f.last, prev: f.prev, chg: f.chg, bid: f.bid, ask: f.ask } : {}) };
+    }
     const x = universe.xyz.find((r) => r.sym === s);
     if (x) return { ...x, coin: x.id };
     const c = universe.core.find((r) => r.sym === s.replace(/USDT?$|-USD$/, ''));

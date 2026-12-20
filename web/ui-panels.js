@@ -364,13 +364,13 @@
     async render(t) {
       const cal = await S.snap('calendar.json', 1800000), today = new Date().toISOString().slice(0, 10);
       const ccs = [...new Set(cal.rows.map((r) => r.cc))].sort(), cc = t.state.cc || 'ALL';
-      const rows = cal.rows.filter((r) => r.date >= new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10) && (cc === 'ALL' || r.cc === cc));
+      const rows = cal.rows.filter((r) => r.date >= new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10) && (cc === 'ALL' || r.cc === cc));
       let hol = []; try { hol = await S.getJson('nager', 'https://date.nager.at/api/v3/NextPublicHolidaysWorldwide', { ttl: 3600000 }); } catch (_) { /* optional */ }
       t.body.innerHTML = `<form class="inline" data-form="ecocc"><select name="cc"><option>ALL</option>${ccs.map((c) => `<option ${c === cc ? 'selected' : ''}>${c}</option>`).join('')}</select><span class="muted small">Official release and meeting schedules. Times are local to the publisher.</span></form>` +
         table(t, [{ k: 'date', label: 'Date', f: (r) => `<span class="${r.date === today ? 'hl' : r.date < today ? 'muted' : ''}">${esc(r.date)}</span>` }, { k: 'time', label: 'Time' }, { k: 'cc', label: 'Area' },
           { k: 'title', label: 'Event', f: (r) => (r.url ? `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>` : esc(r.title)) }, { k: 'src', label: 'Source', f: (r) => `<span class="muted">${esc(r.src)}</span>` }], rows, { sort: { k: 'date', dir: 1 } }) +
         (hol.length ? `<h4>Public holidays worldwide, next 7 days (markets may close)</h4>` + table({ state: {} }, [{ k: 'date', label: 'Date' }, { k: 'countryCode', label: 'Country' }, { k: 'name', label: 'Holiday' }], hol.slice(0, 40)) : '') +
-        note(`Calendar updated ${esc(cal.updated)}. Consensus forecasts aren’t available free, so they aren’t shown.`);
+        note(`Calendar updated ${esc(cal.updated)}. BLS dates come from its published schedule, because BLS refuses GitHub’s servers; check bls.gov for late changes. Consensus forecasts aren’t available free, so they aren’t shown.`);
     },
   };
 
