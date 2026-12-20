@@ -4,7 +4,7 @@
 
 **A free, open-source Bloomberg Terminal alternative, written in Anthropic's [Rattle](https://github.com/anthropics/rattle).**
 
-Stocks, world indices, FX, commodities, rates, macro, crypto, SEC filings and news from **190+ countries**, in one page of **about 190 KB**.<br>
+Stocks, world indices, FX, commodities, rates, macro, crypto, SEC filings and news from **190+ countries**, in one page of **about 200 KB**.<br>
 **30 Bloomberg-style commands · 46 free data sources · 0 API keys · 0 signups · $0.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-16c784)](LICENSE)
@@ -15,7 +15,7 @@ Stocks, world indices, FX, commodities, rates, macro, crypto, SEC filings and ne
 
 **[▶ Open Terminal Zero](https://ritonchain.github.io/terminal-zero/)** · [Commands](#every-command) · [Data sources](#data-sources) · [Run it natively](#run-it-natively) · **[Follow the creator](https://x.com/intent/follow?screen_name=RitOnchain)**
 
-<img src="docs/screenshot.png" alt="Terminal Zero: world indices, a watchlist, an S&P 500 chart, a stock heat map, currencies, commodities, yield curves, news and Fed odds on one screen" width="100%">
+<img src="docs/screenshot.png" alt="Terminal Zero: world indices in points, a watchlist, an S&P 500 chart, a stock heat map, currencies, commodities with units and yield curves on one screen" width="100%">
 
 <br/><a href="https://quants.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/quants-explore-dark.png"><img alt="AI Trader Library, supported by quants.md. Explore now" src="assets/quants-explore-light.png" width="100%"></picture></a>
 
@@ -31,7 +31,7 @@ Stocks, world indices, FX, commodities, rates, macro, crypto, SEC filings and ne
 | Free data sources | **46**: 34 your browser reads live, 12 more in snapshots refreshed every 30 minutes to once a week |
 | Markets with a live price | **130+** stock, index, commodity, FX and pre-IPO markets on Hyperliquid, **100+** tokenized US stocks and ETFs on Kraken, **170+** crypto perpetuals |
 | Coverage | **190+** countries' economies, **166** currencies, **38** stock exchanges' hours, **40+** central bank policy rates |
-| The whole terminal | **one HTML page of about 190 KB** (about 65 KB compressed), no framework, no CDN, no trackers |
+| The whole terminal | **one HTML page of about 200 KB** (about 70 KB compressed), no framework, no CDN, no trackers |
 | Rattle source | **about 2,600 lines** in 9 crates and their tests |
 
 ## Why Terminal Zero
