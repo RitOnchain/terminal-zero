@@ -1,0 +1,86 @@
+//! The command line: Bloomberg-style mnemonics such as "NVDA DES" or "ECO".
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+/// Every command and what it shows, in the order of web/engine.js.
+pub fn functions() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("WEI", "World equity indices"), ("MON", "Watchlist monitor"), ("GP", "Price chart"), ("HP", "Historical prices"), ("IMAP", "Market heat map"), ("MOST", "Most active"),
+        ("FXC", "Currencies"), ("CMDTY", "Commodities"), ("BTMM", "Money markets and policy rates"), ("YCRV", "Yield curves"), ("WIRP", "Fed and event odds"),
+        ("ECST", "Economy by country"), ("ECO", "Economic calendar"), ("DES", "Company description"), ("FA", "Financial statements"), ("DVD", "Dividends"),
+        ("EQS", "Equity screener"), ("CF", "Company filings"), ("PHDC", "Insider trades"), ("HDS", "Big holders (5%+)"), ("SI", "Short volume"), ("ECDR", "IPO pipeline"),
+        ("OMON", "Crypto options"), ("CRYPTO", "Crypto overview"), ("N", "Top news"), ("CN", "Company news"), ("COMP", "Compare, beta and correlation"),
+        ("PORT", "Portfolio"), ("ALRT", "Alerts"), ("BBXL", "Export and spreadsheet links"), ("WETR", "Weather and degree days"), ("HOURS", "Market hours and holidays"),
+        ("SRC", "Data sources status"), ("HELP", "Help"),
+    ]
+}
+
+fn alias(t: &str) -> Option<&'static str> {
+    match t {
+        "GIP" => Some("GP"),
+        "TOP" | "NEWS" => Some("N"),
+        "BETA" | "CORR" => Some("COMP"),
+        "FX" => Some("FXC"),
+        "CAL" => Some("ECO"),
+        "OPT" => Some("OMON"),
+        "W" | "WATCH" => Some("MON"),
+        "?" => Some("HELP"),
+        _ => None,
+    }
+}
+
+fn function_of(t: &str) -> Option<&'static str> {
+    let list = functions();
+    let mut i: usize = 0;
+    while i < list.len() {
+        if list[i].0 == t {
+            return Some(list[i].0);
+        }
+        i += 1;
+    }
+    alias(t)
+}
+
+/// A symbol: a letter or digit, then up to 23 of letters, digits and . : - _ /
+fn is_symbol(t: &str) -> bool {
+    let b = t.as_bytes();
+    if b.len() == 0 || b.len() > 24 {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < b.len() {
+        let c = b[i];
+        let alnum = (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9');
+        if !(alnum || (i > 0 && (c == b'.' || c == b':' || c == b'-' || c == b'_' || c == b'/'))) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Parses a command into (function, symbol). A bare symbol opens its chart.
+pub fn parse(input: &str) -> Option<(&'static str, Option<String>)> {
+    let up = input.to_ascii_uppercase().replace("<GO>", " ");
+    let mut func: Option<&'static str> = None;
+    let mut sym: Option<String> = None;
+    for t in up.split_whitespace() {
+        if t == "GO" {
+            continue;
+        }
+        let f = function_of(t);
+        if f.is_some() && func.is_none() {
+            func = f;
+        } else if sym.is_none() && is_symbol(t) {
+            sym = Some(String::from(t));
+        }
+    }
+    match func {
+        Some(f) => Some((f, sym)),
+        None => match sym {
+            Some(s) => Some(("GP", Some(s))),
+            None => None,
+        },
+    }
+}

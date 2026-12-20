@@ -1,0 +1,319 @@
+//! The calculation API: each handler reads a JSON body, calls a Rattle crate and returns
+//! a JSON answer. web/ui-core.js calls these in native mode and runs the same functions
+//! itself (web/engine.js) on the hosted page.
+
+#![dialect(Rust)]
+
+use tz_alerts::{Rule, fires, kind_from};
+use tz_analytics::{Greeks, Stats, beta, black_scholes, corr_matrix, curve_at, implied_vol, stats};
+use tz_json::{Value, num, numbers, series};
+use tz_portfolio::{Tx, build};
+use tz_time::{exchanges, session, state_label};
+use tz_types::TxSide;
+
+/// Largest series, curve or list the API accepts.
+const MAX_POINTS: usize = 20_000;
+const MAX_SERIES: usize = 20;
+const MAX_ROWS: usize = 5_000;
+
+fn field(out: &mut String, key: &str, v: f64) {
+    if out.len() > 1 { out.push(','); }
+    out.push('"');
+    out.push_str(key);
+    out.push_str("\":");
+    out.push_str(&num(v));
+}
+
+fn checked(s: Vec<(f64, f64)>) -> Result<Vec<(f64, f64)>, String> {
+    if s.len() > MAX_POINTS { Err(String::from("A series is limited to 20,000 points")) } else { Ok(s) }
+}
+
+fn stats_json(s: &Stats) -> String {
+    let mut o = String::from("{");
+    field(&mut o, "points", s.points as f64);
+    field(&mut o, "returns", s.returns as f64);
+    field(&mut o, "mean", s.mean);
+    field(&mut o, "stdev", s.stdev);
+    field(&mut o, "annVol", s.ann_vol);
+    field(&mut o, "annReturn", s.ann_return);
+    field(&mut o, "totalReturn", s.total_return);
+    field(&mut o, "sharpe", s.sharpe);
+    field(&mut o, "maxDrawdown", s.max_drawdown);
+    field(&mut o, "var95", s.var95);
+    field(&mut o, "cvar95", s.cvar95);
+    field(&mut o, "best", s.best);
+    field(&mut o, "worst", s.worst);
+    o.push('}');
+    o
+}
+
+fn greeks_json(g: &Greeks) -> String {
+    let mut o = String::from("{");
+    field(&mut o, "price", g.price);
+    field(&mut o, "delta", g.delta);
+    field(&mut o, "gamma", g.gamma);
+    field(&mut o, "vega", g.vega);
+    field(&mut o, "theta", g.theta);
+    field(&mut o, "rho", g.rho);
+    o.push('}');
+    o
+}
+
+fn array(v: &[f64]) -> String {
+    let mut o = String::from("[");
+    let mut i: usize = 0;
+    while i < v.len() {
+        if i > 0 { o.push(','); }
+        o.push_str(&num(v[i]));
+        i += 1;
+    }
+    o.push(']');
+    o
+}
+
+pub fn api_stats(b: &Value) -> Result<String, String> {
+    let s = checked(series(b.get("series"))?)?;
+    let ppy = b.num("ppy");
+    let st = stats(&s, if ppy > 0.0 { ppy } else { 252.0 });
+    Ok(format!("{{\"ok\":true,\"stats\":{}}}", stats_json(&st)))
+}
+
+pub fn api_beta(b: &Value) -> Result<String, String> {
+    let a = checked(series(b.get("asset"))?)?;
+    let m = checked(series(b.get("bench"))?)?;
+    let r = beta(&a, &m);
+    let mut o = String::from("{");
+    field(&mut o, "beta", r.beta);
+    field(&mut o, "corr", r.corr);
+    field(&mut o, "n", r.n as f64);
+    o.push('}');
+    Ok(format!("{{\"ok\":true,\"beta\":{}}}", o))
+}
+
+pub fn api_corr(b: &Value) -> Result<String, String> {
+    let list = match b.get("series").and_then(|x| x.as_arr()) {
+        Some(l) => l,
+        None => return Err(String::from("'series' must be a list of series")),
+    };
+    if list.len() > MAX_SERIES {
+        return Err(String::from("At most 20 series"));
+    }
+    let mut all: Vec<Vec<(f64, f64)>> = Vec::with_capacity(list.len());
+    let mut i: usize = 0;
+    while i < list.len() {
+        all.push(checked(series(Some(&list[i]))?)?);
+        i += 1;
+    }
+    let m = corr_matrix(&all);
+    let mut o = String::from("[");
+    i = 0;
+    while i < m.len() {
+        if i > 0 { o.push(','); }
+        o.push_str(&array(&m[i]));
+        i += 1;
+    }
+    o.push(']');
+    Ok(format!("{{\"ok\":true,\"matrix\":{}}}", o))
+}
+
+fn flag(b: &Value, key: &str) -> bool {
+    match b.get(key) {
+        Some(v) => v.as_bool().unwrap_or(false),
+        None => false,
+    }
+}
+
+pub fn api_option(b: &Value) -> Result<String, String> {
+    let g = black_scholes(b.num("s"), b.num("k"), b.num("t"), b.num("r"), b.num("v"), flag(b, "call"));
+    Ok(format!("{{\"ok\":true,\"option\":{}}}", greeks_json(&g)))
+}
+
+pub fn api_iv(b: &Value) -> Result<String, String> {
+    let v = implied_vol(b.num("price"), b.num("s"), b.num("k"), b.num("t"), b.num("r"), flag(b, "call"));
+    Ok(format!("{{\"ok\":true,\"iv\":{}}}", num(v)))
+}
+
+pub fn api_curve(b: &Value) -> Result<String, String> {
+    let xs = numbers(b.get("xs"))?;
+    let ys = numbers(b.get("ys"))?;
+    let at = numbers(b.get("at"))?;
+    if xs.len() > MAX_POINTS || at.len() > MAX_POINTS {
+        return Err(String::from("Too many points"));
+    }
+    let mut i: usize = 1;
+    while i < xs.len() {
+        if !(xs[i] > xs[i - 1]) {
+            return Err(String::from("'xs' must be ascending"));
+        }
+        i += 1;
+    }
+    Ok(format!("{{\"ok\":true,\"y\":{}}}", array(&curve_at(&xs, &ys, &at))))
+}
+
+pub fn api_portfolio(b: &Value) -> Result<String, String> {
+    let list = match b.get("txns").and_then(|x| x.as_arr()) {
+        Some(l) => l,
+        None => return Err(String::from("'txns' must be a list")),
+    };
+    if list.len() > MAX_ROWS {
+        return Err(String::from("Too many transactions"));
+    }
+    let mut txns: Vec<Tx> = Vec::with_capacity(list.len());
+    let mut i: usize = 0;
+    while i < list.len() {
+        let t = &list[i];
+        let sym = match t.get("sym").and_then(|x| x.as_str()) {
+            Some(s) => String::from(s),
+            None => return Err(String::from("Each transaction needs a symbol")),
+        };
+        let side = match t.get("side").and_then(|x| x.as_str()) {
+            Some("BUY") => TxSide::Buy,
+            Some("SELL") => TxSide::Sell,
+            _ => return Err(String::from("Side must be BUY or SELL")),
+        };
+        txns.push(Tx { sym, side, qty: t.num("qty"), price: t.num("price") });
+        i += 1;
+    }
+    let mut prices: Vec<(String, f64)> = Vec::new();
+    if let Some(members) = b.get("prices").and_then(|x| x.as_obj()) {
+        let mut k: usize = 0;
+        while k < members.len() {
+            if let Some(p) = members[k].1.as_f64() {
+                prices.push((members[k].0.clone(), p));
+            }
+            k += 1;
+        }
+    }
+    let p = build(&txns, &prices)?;
+    let mut rows = String::from("[");
+    let mut r: usize = 0;
+    while r < p.rows.len() {
+        let x = &p.rows[r];
+        if r > 0 { rows.push(','); }
+        let mut o = format!("{{\"sym\":\"{}\"", tz_json::escape(&x.sym));
+        field(&mut o, "qty", x.qty);
+        field(&mut o, "avg", x.avg);
+        field(&mut o, "cost", x.cost);
+        field(&mut o, "price", x.price);
+        field(&mut o, "value", x.value);
+        field(&mut o, "pnl", x.pnl);
+        field(&mut o, "pnlPct", x.pnl_pct);
+        field(&mut o, "weight", x.weight);
+        o.push_str(if x.priced { ",\"priced\":true}" } else { ",\"priced\":false}" });
+        rows.push_str(&o);
+        r += 1;
+    }
+    rows.push(']');
+    let mut tot = String::from("{");
+    field(&mut tot, "value", p.value);
+    field(&mut tot, "cost", p.cost);
+    field(&mut tot, "pnl", p.pnl);
+    field(&mut tot, "realized", p.realized);
+    field(&mut tot, "pnlPct", p.pnl_pct);
+    tot.pop();
+    Ok(format!("{{\"ok\":true,\"portfolio\":{},\"rows\":{}}}}}", tot, rows))
+}
+
+pub fn api_screen(b: &Value) -> Result<String, String> {
+    let rows = match b.get("rows").and_then(|x| x.as_arr()) {
+        Some(r) => r,
+        None => return Err(String::from("'rows' must be a list")),
+    };
+    if rows.len() > MAX_ROWS {
+        return Err(String::from("At most 5,000 rows"));
+    }
+    let expr = b.get("expr").and_then(|x| x.as_str()).unwrap_or("");
+    let node = tz_screener::compile(expr)?;
+    let mut out = String::from("[");
+    let mut first = true;
+    let mut i: usize = 0;
+    while i < rows.len() {
+        let mut fields: Vec<(String, f64)> = Vec::new();
+        if let Some(members) = rows[i].as_obj() {
+            let mut k: usize = 0;
+            while k < members.len() {
+                if let Some(v) = members[k].1.as_f64() {
+                    fields.push((members[k].0.clone(), v));
+                }
+                k += 1;
+            }
+        }
+        if tz_screener::matches(&node, &fields) {
+            if !first { out.push(','); }
+            first = false;
+            out.push_str(&format!("{}", i));
+        }
+        i += 1;
+    }
+    out.push(']');
+    Ok(format!("{{\"ok\":true,\"index\":{}}}", out))
+}
+
+pub fn api_sessions(b: &Value) -> Result<String, String> {
+    let utc_f = b.num("utc");
+    let utc = if utc_f.is_finite() && utc_f > 0.0 { utc_f.floor() as i64 } else { return Err(String::from("'utc' must be seconds since 1970")) };
+    let list = exchanges();
+    let mut out = String::from("[");
+    let mut i: usize = 0;
+    while i < list.len() {
+        let ex = &list[i];
+        let mut hol: Vec<String> = Vec::new();
+        if let Some(h) = b.get("holidays").and_then(|x| x.get(ex.cc.as_str())).and_then(|x| x.as_arr()) {
+            let mut k: usize = 0;
+            while k < h.len() && k < 400 {
+                if let Some(d) = h[k].as_str() { hol.push(String::from(d)); }
+                k += 1;
+            }
+        }
+        let s = session(ex, utc, &hol);
+        if i > 0 { out.push(','); }
+        out.push_str(&format!(
+            "{{\"id\":\"{}\",\"state\":\"{}\",\"local\":\"{}\",\"offset\":{},\"minutes\":{}}}",
+            tz_json::escape(&ex.id), state_label(s.state), s.local, s.offset, s.minutes
+        ));
+        i += 1;
+    }
+    out.push(']');
+    Ok(format!("{{\"ok\":true,\"sessions\":{}}}", out))
+}
+
+pub fn api_alerts(b: &Value) -> Result<String, String> {
+    let rules = match b.get("rules").and_then(|x| x.as_arr()) {
+        Some(r) => r,
+        None => return Err(String::from("'rules' must be a list")),
+    };
+    if rules.len() > 1_000 {
+        return Err(String::from("At most 1,000 alerts"));
+    }
+    let mut fired = String::from("[");
+    let mut first = true;
+    let mut i: usize = 0;
+    while i < rules.len() {
+        let r = &rules[i];
+        let sym = r.get("sym").and_then(|x| x.as_str()).unwrap_or("");
+        let kind = match r.get("kind").and_then(|x| x.as_str()).and_then(|k| kind_from(k)) {
+            Some(k) => k,
+            None => { i += 1; continue; }
+        };
+        let rule = Rule { id: r.num("id"), sym: String::from(sym), kind, value: r.num("value"), base: r.num("base"), armed: flag(r, "armed") };
+        if let Some(q) = b.get("quotes").and_then(|x| x.get(sym)) {
+            if fires(&rule, q.num("prev"), q.num("last"), q.num("funding")) {
+                if !first { fired.push(','); }
+                first = false;
+                fired.push_str(&num(rule.id));
+            }
+        }
+        i += 1;
+    }
+    fired.push(']');
+    Ok(format!("{{\"ok\":true,\"fired\":{}}}", fired))
+}
+
+pub fn api_command(query: &str) -> Result<String, String> {
+    let q = crate::http::query_param(query, "q").unwrap_or(String::new());
+    Ok(match tz_commands::parse(&q) {
+        Some((f, Some(s))) => format!("{{\"ok\":true,\"command\":{{\"fn\":\"{}\",\"sym\":\"{}\"}}}}", f, tz_json::escape(&s)),
+        Some((f, None)) => format!("{{\"ok\":true,\"command\":{{\"fn\":\"{}\",\"sym\":null}}}}", f),
+        None => String::from("{\"ok\":true,\"command\":null}"),
+    })
+}

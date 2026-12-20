@@ -1,0 +1,273 @@
+//! Terminal Zero server: serves the terminal page and answers its calculation and storage
+//! API from one native process. Built by @RitOnchain (https://x.com/RitOnchain).
+//!
+//! Your browser tab fetches market data straight from the free sources (Rattle's standard
+//! library has no TLS, so the binary does not fetch HTTPS itself). The binary does the
+//! calculations in verified Rattle code (statistics, beta and correlation, option prices
+//! and Greeks, yield curves, the portfolio, the screener, market hours, alerts) and keeps
+//! your watchlist, portfolio, alerts and screens in a file on your machine.
+//!
+//! Safety defaults: the server listens on 127.0.0.1 and only answers requests whose Host
+//! is localhost or an IP address, which stops pages that rebind their domain name to it.
+//! Every POST must come from the page itself: it needs the X-Terminal-Zero header (a
+//! cross-site page cannot send it without a CORS preflight, which this server never
+//! approves) and, when the browser sends an Origin or Sec-Fetch-Site, they must be
+//! same-origin. Set TERMINAL_ZERO_TOKEN to require a token on every API call when other
+//! machines can reach it.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+mod api;
+mod http;
+
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+const TERMINAL_HTML: &str = include_str!("assets/terminal.html");
+/// Most HTTP connections served at once.
+const MAX_CONNECTIONS: usize = 64;
+/// Largest saved state (watchlist, portfolio, alerts, screens).
+const MAX_STATE: usize = 1024 * 1024;
+
+struct Config {
+    /// Empty unless TERMINAL_ZERO_TOKEN is set. Without a token, only requests whose Host
+    /// is localhost or an IP address are served.
+    token: String,
+    state_path: String,
+}
+
+/// Whether a Host header names this machine by "localhost" or by an IP address (IPv4 or
+/// bracketed IPv6), with any port.
+fn host_allowed(host: &str) -> bool {
+    let b = host.as_bytes();
+    if b.len() == 0 {
+        return false;
+    }
+    if b[0] == b'[' {
+        let mut i: usize = 1;
+        while i < b.len() && b[i] != b']' { i += 1; }
+        return i < b.len();
+    }
+    let mut end = b.len();
+    let mut i: usize = 0;
+    while i < b.len() {
+        if b[i] == b':' { end = i; break; }
+        i += 1;
+    }
+    if &host[..end] == "localhost" {
+        return true;
+    }
+    let mut dots: usize = 0;
+    let mut digits: usize = 0;
+    i = 0;
+    while i < end {
+        let c = b[i];
+        if c == b'.' {
+            if digits == 0 { return false; }
+            dots += 1;
+            digits = 0;
+        } else if c >= b'0' && c <= b'9' {
+            digits += 1;
+            if digits > 3 { return false; }
+        } else {
+            return false;
+        }
+        i += 1;
+    }
+    dots == 3 && digits > 0
+}
+
+/// A POST must come from Terminal Zero's own page.
+fn same_origin_post(req: &http::HttpRequest) -> bool {
+    if !req.app_header {
+        return false;
+    }
+    if req.origin.len() > 0 && req.origin != format!("http://{}", req.host) && req.origin != format!("https://{}", req.host) {
+        return false;
+    }
+    if req.fetch_site.len() > 0 && req.fetch_site != "same-origin" && req.fetch_site != "none" {
+        return false;
+    }
+    true
+}
+
+/// Compares tokens in time that does not depend on where they first differ.
+fn same_secret(a: &str, b: &str) -> bool {
+    let x = a.as_bytes();
+    let y = b.as_bytes();
+    if x.len() != y.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    let mut i: usize = 0;
+    while i < x.len() { diff |= x[i] ^ y[i]; i += 1; }
+    diff == 0
+}
+
+fn token_ok(req: &http::HttpRequest, token: &str) -> bool {
+    if same_secret(&req.token, token) {
+        return true;
+    }
+    match http::query_param(&req.query, "token") {
+        Some(t) => same_secret(&t, token),
+        None => false,
+    }
+}
+
+fn read_state(path: &str) -> String {
+    match std::fs::read_to_string(path) {
+        Ok(s) => {
+            if s.len() <= MAX_STATE && tz_json::parse(&s).is_ok() { s } else { String::from("null") }
+        }
+        Err(_) => String::from("null"),
+    }
+}
+
+fn write_state(path: &str, body: &str) -> Result<(), String> {
+    if body.len() > MAX_STATE {
+        return Err(String::from("Saved state is limited to 1 MB"));
+    }
+    match tz_json::parse(body)? {
+        tz_json::Value::Obj(_) => {}
+        _ => return Err(String::from("State must be a JSON object")),
+    }
+    if let Some(slash) = path.rfind('/') {
+        let _ = std::fs::create_dir_all(&path[..slash]);
+    }
+    let tmp = format!("{}.tmp", path);
+    if std::fs::write(tmp.as_str(), body).is_err() {
+        return Err(String::from("Could not write the state file"));
+    }
+    if std::fs::rename(tmp.as_str(), path).is_err() {
+        return Err(String::from("Could not replace the state file"));
+    }
+    Ok(())
+}
+
+fn respond(stream: &mut TcpStream, out: Result<String, String>) {
+    match out {
+        Ok(body) => http::write_json(stream, &body),
+        Err(e) => http::write_error(stream, "400 Bad Request", &e),
+    }
+}
+
+fn handle_client(mut stream: TcpStream, cfg: Arc<Config>, state_lock: Arc<Mutex<()>>) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
+    let req = match http::read_http_request(&mut stream) {
+        http::ReadOutcome::Request(r) => r,
+        http::ReadOutcome::Reject(status, msg) => return http::write_error(&mut stream, status, msg),
+        http::ReadOutcome::Closed => return,
+    };
+    if cfg.token.len() == 0 && !host_allowed(&req.host) {
+        return http::write_error(&mut stream, "403 Forbidden", "Open Terminal Zero by localhost or an IP address, or set TERMINAL_ZERO_TOKEN to serve it under a domain name");
+    }
+    let is_get = req.method == "GET" || req.method == "HEAD";
+    let is_post = req.method == "POST";
+    if !is_get && !is_post {
+        return http::write_error(&mut stream, "405 Method Not Allowed", "Only GET and POST are supported");
+    }
+    let path = req.path.as_str();
+    if is_get && (path == "/" || path == "/index.html") {
+        return http::write_response(&mut stream, "200 OK", "text/html; charset=utf-8", TERMINAL_HTML);
+    }
+    if is_get && path == "/api/health" {
+        return http::write_json(&mut stream, "{\"ok\":true,\"name\":\"terminal-zero\",\"server\":\"native\"}");
+    }
+    if cfg.token.len() > 0 && path.starts_with("/api/") && !token_ok(&req, &cfg.token) {
+        return http::write_error(&mut stream, "401 Unauthorized", "This server needs its access token: open the page with ?token=YOUR_TOKEN");
+    }
+    if is_post && !same_origin_post(&req) {
+        return http::write_error(&mut stream, "403 Forbidden", "Cross-site requests are not allowed");
+    }
+    if is_get && path == "/api/state" {
+        let _guard = state_lock.lock();
+        let s = read_state(&cfg.state_path);
+        return http::write_json(&mut stream, &format!("{{\"ok\":true,\"state\":{}}}", s));
+    }
+    if is_get && path == "/api/command" {
+        return respond(&mut stream, api::api_command(&req.query));
+    }
+    if !is_post {
+        return http::write_error(&mut stream, "404 Not Found", "Not found");
+    }
+    if path == "/api/state" {
+        let _guard = state_lock.lock();
+        return respond(&mut stream, write_state(&cfg.state_path, &req.body).map(|_| String::from("{\"ok\":true}")));
+    }
+    let body = match tz_json::parse(if req.body.len() == 0 { "{}" } else { req.body.as_str() }) {
+        Ok(v) => v,
+        Err(e) => return http::write_error(&mut stream, "400 Bad Request", &format!("Invalid JSON: {}", e)),
+    };
+    let out = match path {
+        "/api/stats" => api::api_stats(&body),
+        "/api/beta" => api::api_beta(&body),
+        "/api/corr" => api::api_corr(&body),
+        "/api/option" => api::api_option(&body),
+        "/api/iv" => api::api_iv(&body),
+        "/api/curve" => api::api_curve(&body),
+        "/api/portfolio" => api::api_portfolio(&body),
+        "/api/screen" => api::api_screen(&body),
+        "/api/sessions" => api::api_sessions(&body),
+        "/api/alerts" => api::api_alerts(&body),
+        _ => return http::write_error(&mut stream, "404 Not Found", "Not found"),
+    };
+    respond(&mut stream, out)
+}
+
+fn main() {
+    let host = match std::env::var("TERMINAL_ZERO_HOST") { Ok(h) => h, Err(_) => String::from("127.0.0.1") };
+    let port = match std::env::var("TERMINAL_ZERO_PORT") { Ok(p) => p, Err(_) => String::from("8080") };
+    let token = match std::env::var("TERMINAL_ZERO_TOKEN") { Ok(t) => t, Err(_) => String::new() };
+    let state_path = match std::env::var("TERMINAL_ZERO_STATE") {
+        Ok(p) => p,
+        Err(_) => match std::env::var("HOME") {
+            Ok(h) => format!("{}/.terminal-zero/state.json", h),
+            Err(_) => String::from("terminal-zero-state.json"),
+        },
+    };
+    let loopback_only = host == "127.0.0.1" || host == "localhost" || host == "::1";
+    let addr = format!("{}:{}", host, port);
+    if !loopback_only && token.len() == 0 {
+        eprintln!("terminal-zero: warning: listening on {} with no TERMINAL_ZERO_TOKEN, so anyone who can reach it can read and change your saved data", addr);
+    }
+    let cfg = Arc::new(Config { token, state_path });
+    let state_lock = Arc::new(Mutex::new(()));
+    let connections = Arc::new(Mutex::new(0usize));
+
+    let listener = match TcpListener::bind(addr.as_str()) {
+        Ok(l) => l,
+        Err(_) => {
+            eprintln!("terminal-zero: could not listen on {} (is the port in use? set TERMINAL_ZERO_PORT)", addr);
+            return;
+        }
+    };
+    println!("Terminal Zero is running: open http://{} in your browser", addr);
+    println!("Your watchlist, portfolio and alerts are saved in {}", cfg.state_path);
+    println!("Built by @RitOnchain. Follow for more free tools: https://x.com/intent/follow?screen_name=RitOnchain");
+
+    for conn in listener.incoming() {
+        if let Ok(mut stream) = conn {
+            let admitted = {
+                let mut c = connections.lock();
+                if *c >= MAX_CONNECTIONS { false } else { *c += 1; true }
+            };
+            if !admitted {
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                http::write_error(&mut stream, "503 Service Unavailable", "Too many connections; try again shortly");
+                continue;
+            }
+            let cf = Arc::clone(&cfg);
+            let sl = Arc::clone(&state_lock);
+            let ct = Arc::clone(&connections);
+            let _ = thread::spawn(move || {
+                handle_client(stream, cf, sl);
+                let mut c = ct.lock();
+                *c -= 1;
+            });
+        }
+    }
+}

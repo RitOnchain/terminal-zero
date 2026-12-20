@@ -1,0 +1,116 @@
+//! Terminal Zero's shared domain types.
+//!
+//! This crate is plain Rattle: every function here is `#[total]` and its `ensures`
+//! clauses are checked by AnTT when the crate builds. It holds data and no arithmetic,
+//! so the checked core stays small and every other crate can depend on it.
+
+#![targets("x86_64-linux")]
+
+/// Fixed-point scale for money and quantities: 1.000000 is 1_000_000 micro-units.
+pub const PRICE_SCALE: i64 = 1_000_000;
+
+/// What kind of market a symbol is. It decides how daily statistics are annualized.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum AssetKind {
+    Stock,
+    Index,
+    Etf,
+    Fx,
+    Commodity,
+    Crypto,
+    PreIpo,
+}
+
+impl AssetKind {
+    /// Trading days in a year, used to annualize daily volatility and returns. Crypto
+    /// trades every day. Never zero, so it is always safe to divide by.
+    #[total]
+    pub fn periods_per_year(self) -> u32
+        ensures { 0 < result }
+    {
+        match self {
+            AssetKind::Crypto => 365,
+            AssetKind::Stock => 252,
+            AssetKind::Index => 252,
+            AssetKind::Etf => 252,
+            AssetKind::Fx => 252,
+            AssetKind::Commodity => 252,
+            AssetKind::PreIpo => 252,
+        }
+    }
+}
+
+/// Daylight-saving rule of an exchange's time zone.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum DstRule {
+    None,
+    Us,
+    Eu,
+    Au,
+    Nz,
+}
+
+/// Where an exchange's trading day stands at a moment.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum SessionState {
+    Open,
+    Lunch,
+    Closed,
+    Weekend,
+    Holiday,
+}
+
+/// When a price alert fires.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum AlertKind {
+    /// The price crosses up through the level.
+    Above,
+    /// The price crosses down through the level.
+    Below,
+    /// The price has risen by the percentage since the alert was set.
+    Up,
+    /// The price has fallen by the percentage since the alert was set.
+    Down,
+    /// The absolute funding rate per hour reaches the percentage.
+    Funding,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum TxSide {
+    Buy,
+    Sell,
+}
+
+/// A candle interval.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum Interval {
+    M15,
+    H1,
+    H4,
+    D1,
+    W1,
+}
+
+impl Interval {
+    /// Length of one candle in seconds. Never zero.
+    #[total]
+    pub fn secs(self) -> u64
+        ensures { 0 < result }
+    {
+        match self {
+            Interval::M15 => 900,
+            Interval::H1 => 3_600,
+            Interval::H4 => 14_400,
+            Interval::D1 => 86_400,
+            Interval::W1 => 604_800,
+        }
+    }
+}
+
+/// Clamps a signed amount at zero.
+#[total]
+pub fn clamp_non_negative(x: i64) -> i64
+    ensures { pos 0 ≤ℤ result }
+{
+    if x < 0 { 0 } else { x }
+}

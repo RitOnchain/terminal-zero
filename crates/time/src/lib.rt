@@ -1,0 +1,234 @@
+//! Calendar arithmetic, daylight-saving rules and the trading sessions of 38 exchanges.
+//! No time-zone database is needed: each exchange carries its standard UTC offset and the
+//! daylight-saving rule of its region (US, EU, Australia, New Zealand, or none).
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use tz_types::{DstRule, SessionState};
+
+/// Days since 1970-01-01 of a civil date (proleptic Gregorian).
+pub fn days_from_civil(y0: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y0 - 1 } else { y0 };
+    let era = if y >= 0 { y / 400 } else { (y - 399) / 400 };
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Civil date (year, month, day) of a day number.
+pub fn civil_from_days(z0: i64) -> (i64, i64, i64) {
+    let z = z0 + 719_468;
+    let era = if z >= 0 { z / 146_097 } else { (z - 146_096) / 146_097 };
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (era * 400 + yoe + if m <= 2 { 1 } else { 0 }, m, d)
+}
+
+/// Day of the week, 0 = Sunday.
+pub fn weekday(days: i64) -> i64 {
+    ((days + 4) % 7 + 7) % 7
+}
+
+/// Day number of the n-th (1-based) weekday `wd` of a month; n = -1 is the last one.
+pub fn nth_weekday(y: i64, m: i64, wd: i64, n: i64) -> i64 {
+    if n > 0 {
+        let first = days_from_civil(y, m, 1);
+        first + (wd - weekday(first) + 7) % 7 + (n - 1) * 7
+    } else {
+        let last = if m == 12 { days_from_civil(y + 1, 1, 1) - 1 } else { days_from_civil(y, m + 1, 1) - 1 };
+        last - (weekday(last) - wd + 7) % 7
+    }
+}
+
+/// Whether daylight saving is in effect at utc seconds for a rule and standard offset
+/// (minutes east of UTC).
+pub fn dst_on(rule: DstRule, std: i64, utc: i64) -> bool {
+    let y = civil_from_days(utc / 86_400).0;
+    match rule {
+        DstRule::Us => {
+            let s = nth_weekday(y, 3, 0, 2) * 86_400 + 7_200 - std * 60;
+            let e = nth_weekday(y, 11, 0, 1) * 86_400 + 7_200 - (std + 60) * 60;
+            utc >= s && utc < e
+        }
+        DstRule::Eu => {
+            let s = nth_weekday(y, 3, 0, -1) * 86_400 + 3_600;
+            let e = nth_weekday(y, 10, 0, -1) * 86_400 + 3_600;
+            utc >= s && utc < e
+        }
+        DstRule::Au => {
+            let e = nth_weekday(y, 4, 0, 1) * 86_400 + 10_800 - (std + 60) * 60;
+            let s = nth_weekday(y, 10, 0, 1) * 86_400 + 7_200 - std * 60;
+            utc < e || utc >= s
+        }
+        DstRule::Nz => {
+            let e = nth_weekday(y, 4, 0, 1) * 86_400 + 10_800 - (std + 60) * 60;
+            let s = nth_weekday(y, 9, 0, -1) * 86_400 + 7_200 - std * 60;
+            utc < e || utc >= s
+        }
+        DstRule::None => false,
+    }
+}
+
+pub struct Exchange {
+    pub id: String,
+    pub name: String,
+    pub city: String,
+    /// ISO country code, used to look up public holidays.
+    pub cc: String,
+    pub rule: DstRule,
+    /// Standard UTC offset in minutes.
+    pub std: i64,
+    /// Regular session and optional lunch break, in minutes after local midnight.
+    pub open: i64,
+    pub close: i64,
+    pub lunch_start: i64,
+    pub lunch_end: i64,
+    /// The two weekend days (0 = Sunday).
+    pub weekend: (i64, i64),
+}
+
+pub fn offset_minutes(ex: &Exchange, utc: i64) -> i64 {
+    ex.std + if dst_on(ex.rule, ex.std, utc) { 60 } else { 0 }
+}
+
+fn add(list: &mut Vec<Exchange>, id: &str, name: &str, city: &str, cc: &str, rule: DstRule, std: i64, open: i64, close: i64, l1: i64, l2: i64, w1: i64, w2: i64) {
+    list.push(Exchange {
+        id: String::from(id), name: String::from(name), city: String::from(city), cc: String::from(cc),
+        rule, std, open, close, lunch_start: l1, lunch_end: l2, weekend: (w1, w2),
+    });
+}
+
+/// The exchanges Terminal Zero tracks, in the same order as web/engine.js.
+pub fn exchanges() -> Vec<Exchange> {
+    let mut v: Vec<Exchange> = Vec::with_capacity(38);
+    add(&mut v, "NYSE", "New York Stock Exchange", "New York", "US", DstRule::Us, -300, 570, 960, 0, 0, 6, 0);
+    add(&mut v, "NASDAQ", "Nasdaq", "New York", "US", DstRule::Us, -300, 570, 960, 0, 0, 6, 0);
+    add(&mut v, "TSX", "Toronto Stock Exchange", "Toronto", "CA", DstRule::Us, -300, 570, 960, 0, 0, 6, 0);
+    add(&mut v, "BMV", "Bolsa Mexicana de Valores", "Mexico City", "MX", DstRule::None, -360, 510, 900, 0, 0, 6, 0);
+    add(&mut v, "B3", "B3", "São Paulo", "BR", DstRule::None, -180, 600, 1020, 0, 0, 6, 0);
+    add(&mut v, "BYMA", "Bolsas y Mercados Argentinos", "Buenos Aires", "AR", DstRule::None, -180, 660, 1020, 0, 0, 6, 0);
+    add(&mut v, "LSE", "London Stock Exchange", "London", "GB", DstRule::Eu, 0, 480, 990, 0, 0, 6, 0);
+    add(&mut v, "EPA", "Euronext Paris", "Paris", "FR", DstRule::Eu, 60, 540, 1050, 0, 0, 6, 0);
+    add(&mut v, "AMS", "Euronext Amsterdam", "Amsterdam", "NL", DstRule::Eu, 60, 540, 1050, 0, 0, 6, 0);
+    add(&mut v, "XETRA", "Xetra (Deutsche Börse)", "Frankfurt", "DE", DstRule::Eu, 60, 540, 1050, 0, 0, 6, 0);
+    add(&mut v, "SIX", "SIX Swiss Exchange", "Zurich", "CH", DstRule::Eu, 60, 540, 1040, 0, 0, 6, 0);
+    add(&mut v, "MIL", "Borsa Italiana", "Milan", "IT", DstRule::Eu, 60, 540, 1050, 0, 0, 6, 0);
+    add(&mut v, "BME", "Bolsa de Madrid", "Madrid", "ES", DstRule::Eu, 60, 540, 1050, 0, 0, 6, 0);
+    add(&mut v, "STO", "Nasdaq Stockholm", "Stockholm", "SE", DstRule::Eu, 60, 540, 1050, 0, 0, 6, 0);
+    add(&mut v, "OSL", "Oslo Børs", "Oslo", "NO", DstRule::Eu, 60, 540, 980, 0, 0, 6, 0);
+    add(&mut v, "CPH", "Nasdaq Copenhagen", "Copenhagen", "DK", DstRule::Eu, 60, 540, 1020, 0, 0, 6, 0);
+    add(&mut v, "HEL", "Nasdaq Helsinki", "Helsinki", "FI", DstRule::Eu, 120, 600, 1110, 0, 0, 6, 0);
+    add(&mut v, "WSE", "Warsaw Stock Exchange", "Warsaw", "PL", DstRule::Eu, 60, 540, 1020, 0, 0, 6, 0);
+    add(&mut v, "BIST", "Borsa Istanbul", "Istanbul", "TR", DstRule::None, 180, 600, 1080, 0, 0, 6, 0);
+    add(&mut v, "JSE", "Johannesburg Stock Exchange", "Johannesburg", "ZA", DstRule::None, 120, 540, 1020, 0, 0, 6, 0);
+    add(&mut v, "TADAWUL", "Saudi Exchange", "Riyadh", "SA", DstRule::None, 180, 600, 900, 0, 0, 5, 6);
+    add(&mut v, "ADX", "Abu Dhabi Securities Exchange", "Abu Dhabi", "AE", DstRule::None, 240, 600, 900, 0, 0, 6, 0);
+    add(&mut v, "NSE", "National Stock Exchange of India", "Mumbai", "IN", DstRule::None, 330, 555, 930, 0, 0, 6, 0);
+    add(&mut v, "BSE", "BSE (Bombay Stock Exchange)", "Mumbai", "IN", DstRule::None, 330, 555, 930, 0, 0, 6, 0);
+    add(&mut v, "TSE", "Tokyo Stock Exchange", "Tokyo", "JP", DstRule::None, 540, 540, 930, 690, 750, 6, 0);
+    add(&mut v, "KRX", "Korea Exchange", "Seoul", "KR", DstRule::None, 540, 540, 930, 0, 0, 6, 0);
+    add(&mut v, "SSE", "Shanghai Stock Exchange", "Shanghai", "CN", DstRule::None, 480, 570, 900, 690, 780, 6, 0);
+    add(&mut v, "SZSE", "Shenzhen Stock Exchange", "Shenzhen", "CN", DstRule::None, 480, 570, 900, 690, 780, 6, 0);
+    add(&mut v, "HKEX", "Hong Kong Exchanges", "Hong Kong", "HK", DstRule::None, 480, 570, 960, 720, 780, 6, 0);
+    add(&mut v, "TWSE", "Taiwan Stock Exchange", "Taipei", "TW", DstRule::None, 480, 540, 810, 0, 0, 6, 0);
+    add(&mut v, "SGX", "Singapore Exchange", "Singapore", "SG", DstRule::None, 480, 540, 1020, 720, 780, 6, 0);
+    add(&mut v, "BURSA", "Bursa Malaysia", "Kuala Lumpur", "MY", DstRule::None, 480, 540, 1020, 750, 870, 6, 0);
+    add(&mut v, "SET", "Stock Exchange of Thailand", "Bangkok", "TH", DstRule::None, 420, 600, 990, 750, 870, 6, 0);
+    add(&mut v, "IDX", "Indonesia Stock Exchange", "Jakarta", "ID", DstRule::None, 420, 540, 950, 720, 810, 6, 0);
+    add(&mut v, "PSE", "Philippine Stock Exchange", "Manila", "PH", DstRule::None, 480, 570, 900, 720, 780, 6, 0);
+    add(&mut v, "HOSE", "Ho Chi Minh Stock Exchange", "Ho Chi Minh City", "VN", DstRule::None, 420, 540, 900, 690, 780, 6, 0);
+    add(&mut v, "ASX", "Australian Securities Exchange", "Sydney", "AU", DstRule::Au, 600, 600, 960, 0, 0, 6, 0);
+    add(&mut v, "NZX", "New Zealand Exchange", "Wellington", "NZ", DstRule::Nz, 720, 600, 1005, 0, 0, 6, 0);
+    v
+}
+
+/// "YYYY-MM-DD" of a day number.
+pub fn date_key(days: i64) -> String {
+    let (y, m, d) = civil_from_days(days);
+    format!("{:04}-{:02}-{:02}", y, m, d)
+}
+
+fn is_holiday(days: i64, hol: &[String]) -> bool {
+    let key = date_key(days);
+    let mut i: usize = 0;
+    while i < hol.len() {
+        if hol[i] == key {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn trading_day(ex: &Exchange, days: i64, hol: &[String]) -> bool {
+    let wd = weekday(days);
+    wd != ex.weekend.0 && wd != ex.weekend.1 && !is_holiday(days, hol)
+}
+
+pub struct Session {
+    pub state: SessionState,
+    /// Local time "HH:MM".
+    pub local: String,
+    /// UTC offset in minutes right now.
+    pub offset: i64,
+    /// Minutes until the state changes (close, end of lunch, or next open).
+    pub minutes: i64,
+}
+
+/// An exchange's session at utc seconds; `hol` lists local holidays as "YYYY-MM-DD".
+pub fn session(ex: &Exchange, utc: i64, hol: &[String]) -> Session {
+    let off = offset_minutes(ex, utc);
+    let local = utc + off * 60;
+    let days = local / 86_400;
+    let min = (local - days * 86_400) / 60;
+    let wd = weekday(days);
+    let is_weekend = wd == ex.weekend.0 || wd == ex.weekend.1;
+    let is_holiday = !is_weekend && is_holiday(days, hol);
+    let mut state = SessionState::Closed;
+    let mut until: i64;
+    if !is_weekend && !is_holiday && min >= ex.open && min < ex.close {
+        if ex.lunch_start > 0 && min >= ex.lunch_start && min < ex.lunch_end {
+            state = SessionState::Lunch;
+            until = ex.lunch_end - min;
+        } else {
+            state = SessionState::Open;
+            until = (if ex.lunch_start > 0 && min < ex.lunch_start { ex.lunch_start } else { ex.close }) - min;
+        }
+    } else if !is_weekend && !is_holiday && min < ex.open {
+        until = ex.open - min;
+    } else {
+        until = 1_440 - min;
+        let mut d = days + 1;
+        let mut guard = 0;
+        while !trading_day(ex, d, hol) && guard < 15 {
+            until += 1_440;
+            d += 1;
+            guard += 1;
+        }
+        until += ex.open;
+    }
+    if state == SessionState::Closed && is_weekend {
+        state = SessionState::Weekend;
+    }
+    if is_holiday {
+        state = SessionState::Holiday;
+    }
+    Session { state, local: format!("{:02}:{:02}", min / 60, min % 60), offset: off, minutes: until }
+}
+
+pub fn state_label(s: SessionState) -> &'static str {
+    match s {
+        SessionState::Open => "open",
+        SessionState::Lunch => "lunch",
+        SessionState::Closed => "closed",
+        SessionState::Weekend => "weekend",
+        SessionState::Holiday => "holiday",
+    }
+}

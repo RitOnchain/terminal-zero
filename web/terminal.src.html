@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Terminal Zero: the free, open-source Bloomberg Terminal alternative</title>
+<meta name="description" content="Stocks, indices, FX, rates, macro, crypto, SEC filings and news from 190+ countries in one terminal. Free, open source, written in Anthropic's Rattle. No signup, no API keys." />
+<meta property="og:title" content="Terminal Zero: a free Bloomberg Terminal alternative" />
+<meta property="og:description" content="34 Bloomberg-style commands, 46 free data sources, zero signup, zero keys. Built by @RitOnchain." />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:creator" content="@RitOnchain" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://upload.wikimedia.org https://coin-images.coingecko.com https://assets.coingecko.com; connect-src 'self' https://api.hyperliquid.xyz https://api.kraken.com https://data-api.binance.vision https://fapi.binance.com https://api.bybit.com https://api.exchange.coinbase.com https://www.deribit.com https://api.coingecko.com https://api.llama.fi https://stablecoins.llama.fi https://mempool.space https://api.alternative.me https://api.gold-api.com https://open.er-api.com https://api.frankfurter.dev https://data-api.ecb.europa.eu https://www.bankofcanada.ca https://data.norges-bank.no https://api.bcb.gov.br https://markets.newyorkfed.org https://api.fiscaldata.treasury.gov https://stats.bis.org https://api.worldbank.org https://sdmx.oecd.org https://ec.europa.eu https://api.manifold.markets https://gamma-api.polymarket.com https://api.elections.kalshi.com https://hn.algolia.com https://api.gdeltproject.org https://www.federalregister.gov https://data.sec.gov https://cdn.finra.org https://en.wikipedia.org https://api.open-meteo.com https://date.nager.at https://ritonchain.github.io; base-uri 'none'; form-action 'none'" />
+<style>
+:root{--bg:#07080a;--panel:#0e1014;--panel2:#13161b;--border:#20242c;--text:#d9dde4;--muted:#7d8590;--amber:#f5a524;--cyan:#38bdf8;--up:#22c55e;--down:#ef4444;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--cyan);text-decoration:none;cursor:pointer}a:hover{text-decoration:underline}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--border);border-radius:5px;padding:3px 8px;cursor:pointer}
+button:hover{border-color:#3a404b}button.on{background:var(--amber);color:#000;border-color:var(--amber)}
+input,select{font:inherit;color:var(--text);background:#0a0c0f;border:1px solid var(--border);border-radius:5px;padding:4px 7px}
+input:focus,select:focus{outline:1px solid var(--amber)}
+code,kbd{font-family:var(--mono);background:#151820;border:1px solid var(--border);border-radius:4px;padding:0 4px;font-size:12px}
+/*PFP*/
+.pfp-lg{width:44px;height:44px}
+header.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:7px 12px;background:#0b0d10ee;border-bottom:1px solid var(--border);backdrop-filter:blur(6px);flex-wrap:wrap}
+.brand{font:800 15px/1 var(--mono);letter-spacing:1px;color:#fff;white-space:nowrap}.brand i{font-style:normal;color:var(--amber)}
+.cmd{position:relative;flex:1;min-width:220px;max-width:560px}
+.cmd input{width:100%;font:600 14px var(--mono);padding:7px 10px;background:#000;border-color:#2a2f38;text-transform:uppercase}
+.cmd input::placeholder{text-transform:none;font-weight:400;color:#59606b}
+.ac{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--panel2);border:1px solid var(--border);border-radius:6px;display:none;z-index:30;max-height:340px;overflow:auto;box-shadow:0 12px 30px #000c}
+.ac.open{display:block}.ac div{padding:6px 10px;cursor:pointer;font-family:var(--mono);font-size:12px}.ac div.sel,.ac div:hover{background:#1c2028}
+.sp{flex:1}
+.mode{font:700 11px var(--mono);padding:3px 7px;border-radius:4px;border:1px solid var(--border);color:var(--muted);white-space:nowrap}.mode.live{color:var(--up);border-color:#14532d}
+.clock{font:12px var(--mono);color:var(--muted);white-space:nowrap}
+.follow{display:inline-flex;align-items:center;gap:7px;background:#fff;color:#000;border-radius:999px;padding:4px 11px 4px 5px;font-weight:700;white-space:nowrap}.follow:hover{text-decoration:none;opacity:.9}
+.follow svg{width:12px;height:12px;fill:#000}
+.gh svg{width:18px;height:18px;fill:var(--muted)}.gh:hover svg{fill:#fff}
+.strip{display:flex;gap:16px;overflow-x:auto;padding:6px 12px;border-bottom:1px solid var(--border);background:#090a0d;font:12px var(--mono);white-space:nowrap;scrollbar-width:none}
+.strip span{cursor:pointer}.strip b{color:#fff;margin:0 4px}
+.bar2{display:flex;gap:6px;align-items:center;padding:8px 12px;flex-wrap:wrap}
+.bar2 .lab{color:var(--muted);font-size:12px;margin-right:2px}
+#indiaNote{margin:8px 12px 0;padding:8px 12px;border:1px solid #5c4a1a;background:#1a160b;border-radius:6px;display:none;align-items:flex-start;gap:10px}#indiaNote.open{display:flex}
+#grid{display:grid;grid-template-columns:repeat(12,1fr);gap:10px;padding:10px 12px 60px}
+.tile{background:var(--panel);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;min-width:0;height:360px;overflow:hidden}
+.tile.tall{height:740px}.tile.flash{outline:2px solid var(--amber)}
+.tile.max{position:fixed;inset:8px;z-index:40;height:auto!important;grid-column:auto!important;box-shadow:0 0 0 100vmax #000c}
+.tile>header{display:flex;align-items:center;gap:6px;padding:5px 8px;border-bottom:1px solid var(--border);background:var(--panel2);flex-wrap:nowrap;overflow:hidden}
+.tile>header .fn{font:800 12px var(--mono);color:#000;background:var(--amber);border-radius:3px;padding:1px 6px}
+.tile>header .ttl{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile>header button{padding:1px 6px;font-size:11px;color:var(--muted);background:transparent;border-color:transparent;white-space:nowrap}
+.tile>header button:hover{color:#fff;border-color:var(--border)}
+.tile .body{flex:1;overflow:auto;min-height:0}
+.tile footer.src{font-size:10.5px;color:var(--muted);padding:3px 8px;border-top:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pad{padding:8px 10px}.muted{color:var(--muted)}.small{font-size:11.5px}.err{color:#fca5a5}
+.up{color:var(--up)}.down{color:var(--down)}.hl{color:var(--amber);font-weight:700}
+.note{margin:6px 10px;padding:6px 9px;border-left:2px solid #3a404b;color:var(--muted);font-size:11.5px;background:#0b0d10}
+h4{margin:10px 10px 4px;font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
+h3{margin:4px 0 6px;font-size:16px;color:#fff}
+.tbl-wrap{overflow:auto}
+.tbl{width:100%;border-collapse:collapse;font:12px/1.35 var(--mono)}
+.tbl th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-weight:600;text-align:left;padding:5px 8px;border-bottom:1px solid var(--border);cursor:pointer;white-space:nowrap;z-index:1}
+.tbl td{padding:4px 8px;border-bottom:1px solid #161a20;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}
+.tbl .r{text-align:right}.tbl tr[data-go]{cursor:pointer}.tbl tbody tr:hover{background:#151922}
+.tbl.corr td{text-align:center}
+.tabs,.tools{display:flex;gap:4px;padding:6px 8px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #161a20}
+.tabs button,.tools button{font-size:11.5px;padding:2px 8px}
+.chart{display:block;width:100%;height:230px}.big-chart{height:calc(100% - 96px);min-height:260px}.small-chart{height:150px}
+.tile:not(.tall) .big-chart{height:200px;min-height:0}
+.hover{font:11px var(--mono);padding:2px 10px;min-height:16px}
+.qhead{padding:6px 10px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.big{font:700 18px var(--mono);color:#fff}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;padding:8px 10px}
+.card{background:#0a0c0f;border:1px solid var(--border);border-radius:6px;padding:7px 9px;display:flex;flex-direction:column;gap:2px}
+.card span{color:var(--muted);font-size:11px}.card b{font:700 15px var(--mono);color:#fff}.card i{font-style:normal;font-size:11px;color:var(--muted)}
+.inline{display:flex;gap:6px;padding:7px 8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #161a20}
+.inline input[name=expr],.inline input[name=list]{flex:1;min-width:200px;font-family:var(--mono)}
+.conv{display:flex;gap:6px;padding:10px;flex-wrap:wrap;align-items:center}
+.x{color:var(--muted);border:0;background:none;padding:0 4px}
+.heat{position:relative;height:calc(100% - 64px);min-height:240px;margin:6px 8px}
+.heat .cell{position:absolute;border:1px solid var(--bg);overflow:hidden;padding:3px;font:11px var(--mono);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#fff}
+.heat .cell span{font-size:10px;opacity:.85}
+.bars{padding:4px 10px}.bar-row{display:grid;grid-template-columns:140px 1fr 90px;gap:8px;align-items:center;padding:2px 0;font:12px var(--mono)}
+.bar-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar-t{background:#12151a;height:10px;border-radius:2px;overflow:hidden}.bar-t i{display:block;height:100%;background:var(--amber)}.bar-t i.neg{background:var(--down)}.bar-v{text-align:right}
+.st{font:11px var(--mono);padding:1px 6px;border-radius:3px;background:#1b1f27;color:var(--muted)}.st.open{background:#0f2a18;color:#4ade80}.st.lunch{background:#2a250f;color:#facc15}.st.holiday{background:#2a1212;color:#fca5a5}
+.split{display:grid;grid-template-columns:1.4fr 1fr;gap:4px}
+.des{padding:10px}.des img{float:right;max-width:90px;max-height:90px;margin:0 0 8px 10px;border-radius:6px;background:#fff}
+.des dl{display:grid;grid-template-columns:130px 1fr;gap:3px 10px;font-size:12px;margin:10px 0}.des dt{color:var(--muted)}.des dd{margin:0}
+.links{margin-top:8px}
+.spark{vertical-align:middle}
+details summary{cursor:pointer;padding:6px 10px;color:var(--muted)}
+.copy{cursor:copy}
+#toasts{position:fixed;right:14px;bottom:14px;display:flex;flex-direction:column;gap:8px;z-index:60}
+.toast{background:var(--panel2);border:1px solid var(--border);border-left:3px solid var(--amber);border-radius:6px;padding:8px 12px;max-width:340px;box-shadow:0 10px 30px #000b;display:flex;flex-direction:column}
+.toast span{color:var(--muted);font-size:12px}.toast.err{border-left-color:var(--down)}
+.maker{position:fixed;left:14px;bottom:14px;z-index:50;display:none;align-items:center;gap:12px;background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;box-shadow:0 12px 30px #000b;max-width:calc(100% - 28px)}
+.maker.open{display:flex}.maker b{color:#fff;display:block;font-size:13px}.maker .muted{font-size:11.5px}
+.credit{display:flex;align-items:center;gap:8px;justify-content:center;padding:14px;color:var(--muted);border-top:1px solid var(--border)}
+.credit .pfp{width:20px;height:20px}
+@media (max-width:900px){#grid{grid-template-columns:1fr}.tile{grid-column:1/-1!important;height:auto;max-height:640px}.tile.tall{height:auto;max-height:860px}.split{grid-template-columns:1fr}.clock,.gh{display:none}.heat{height:340px}.big-chart{height:300px}.tile>header button[data-a=size],.tile>header button[data-a=tall]{display:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">TERMINAL <i>ZERO</i></div>
+  <div class="cmd"><input id="cmd" autocomplete="off" spellcheck="false" placeholder="Type a command: NVDA DES · ECO · BTC OMON · NIFTY GP · HELP  (press / )" aria-label="Command" /><div class="ac" id="ac"></div></div>
+  <select id="ccy" title="Show prices in this currency"></select>
+  <span class="mode" id="mode">CONNECTING</span>
+  <span class="clock" id="clock"></span>
+  <span class="sp"></span>
+  <a class="follow" href="https://x.com/intent/follow?screen_name=RitOnchain" target="_blank" rel="noopener" title="Terminal Zero is built by @RitOnchain. Follow on X for more free tools like this"><i class="pfp"></i>Follow @RitOnchain <svg viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></a>
+  <a class="gh" href="https://github.com/RitOnchain/terminal-zero" target="_blank" rel="noopener" title="Source on GitHub"><svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+</header>
+<div class="strip" id="strip"></div>
+<div id="indiaNote"><div><b>Visiting from India?</b> Polymarket and Kalshi block visitors from India, and GDELT news search and Binance futures often can’t be reached from Indian networks. Those panels show other free sources instead. Everything else works, including Nifty, Reliance and Jio prices and rupee conversion.</div><button id="indiaX" title="Close">✕</button></div>
+<div class="bar2"><span class="lab">Screens:</span><span id="presets"></span><span class="sp"></span><button id="share" title="Copy a link to this exact screen">⇪ Share this screen</button><button id="reset" title="Start over with the default screens">Reset</button></div>
+<main id="grid"></main>
+<a class="credit" href="https://x.com/intent/follow?screen_name=RitOnchain" target="_blank" rel="noopener"><i class="pfp"></i>Terminal Zero is free and open source, built by @RitOnchain. Follow for more tools like this.</a>
+<div class="maker" id="maker"><i class="pfp pfp-lg" role="img" aria-label="RitOnchain"></i><div><b>Terminal Zero is built by @RitOnchain</b><span class="muted">Free and open source, written in Anthropic's Rattle. Follow for more tools like this.</span></div>
+  <a class="follow" href="https://x.com/intent/follow?screen_name=RitOnchain" target="_blank" rel="noopener">Follow <svg viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></a><button class="x" id="makerX" title="Close">✕</button></div>
+<div id="toasts"></div>
+<script>/*BUNDLE*/</script>
+<script>
+(async function boot() {
+  'use strict';
+  const Z = TZ, S = ZS, U = TZU, P = TZP, $ = U.$;
+  window.TZB = await U.connect();
+  const saved = await TZB.loadState().catch(() => null);
+  Object.assign(U.STATE, JSON.parse(JSON.stringify(U.DEFAULT_STATE)), saved || {});
+  U.UI.ccy = U.STATE.ccy || 'USD';
+  $('mode').textContent = TZB.kind === 'native' ? (TZB.server === 'dev' ? 'DEV SERVER · NATIVE API' : 'NATIVE · RATTLE SERVER') : 'LIVE · FREE DATA';
+  $('mode').classList.add('live');
+  $('mode').title = TZB.kind === 'native' ? 'Calculations and your saved data are handled by the Terminal Zero binary' : 'Your browser fetches every source directly. No keys, no signup.';
+  if (S.IN_INDIA && !localStorage.getItem('tz.indiaSeen')) $('indiaNote').classList.add('open');
+  $('indiaX').onclick = () => { $('indiaNote').classList.remove('open'); try { localStorage.setItem('tz.indiaSeen', '1'); } catch (_) {} };
+  if (!localStorage.getItem('tz.makerSeen')) $('maker').classList.add('open');
+  const hideMaker = () => { $('maker').classList.remove('open'); try { localStorage.setItem('tz.makerSeen', '1'); } catch (_) {} };
+  $('makerX').onclick = hideMaker; $('maker').querySelector('a').addEventListener('click', hideMaker);
+
+  // currency picker
+  const CCYS = ['USD', 'EUR', 'GBP', 'JPY', 'INR', 'CNY', 'KRW', 'BRL', 'CAD', 'AUD', 'CHF', 'SGD', 'HKD', 'AED', 'TRY', 'MXN', 'ZAR', 'IDR'];
+  $('ccy').innerHTML = CCYS.map((c) => `<option ${c === U.UI.ccy ? 'selected' : ''}>${c}</option>`).join('');
+  async function loadRates() { try { const r = await S.fxDaily(); U.UI.rates = r.rates; } catch (_) { if (U.UI.ccy !== 'USD') { U.UI.ccy = 'USD'; $('ccy').value = 'USD'; } } }
+  $('ccy').onchange = async () => { U.UI.ccy = $('ccy').value; U.STATE.ccy = U.UI.ccy; U.save(); await loadRates(); for (const t of U.tiles) U.refresh(t, true); strip(); };
+  if (U.UI.ccy !== 'USD') await loadRates(); else loadRates();
+
+  // screens
+  $('presets').innerHTML = Object.entries(U.PRESETS).map(([k, p]) => `<button data-p="${k}">${p.label}</button>`).join(' ');
+  $('presets').onclick = (e) => { const p = e.target.dataset.p; if (p) U.loadPreset(p); };
+  $('share').onclick = () => { const url = location.href.split('#')[0] + '#ws=' + U.encodeTiles(); (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => U.toast('Link copied', 'Anyone who opens it sees this exact screen.'), () => U.toast('Copy this link', url)); };
+  $('reset').onclick = () => { if (confirm('Reset to the default screens? Your watchlist, portfolio and alerts stay.')) U.loadPreset('markets'); };
+
+  await Promise.race([S.refreshUniverse().catch(() => {}), new Promise((r) => setTimeout(r, 6000))]);
+  const hash = decodeURIComponent((location.hash.match(/ws=([^&]+)/) || [])[1] || '');
+  if (hash && U.parseTiles(hash).length) U.loadPreset(hash);
+  else if (U.STATE.layout && U.parseTiles(U.STATE.layout).length) U.loadPreset(U.STATE.layout);
+  else U.loadPreset(U.STATE.preset && U.PRESETS[U.STATE.preset] ? U.STATE.preset : 'markets');
+  if (U.STATE.preset && U.PRESETS[U.STATE.preset]) for (const b of document.querySelectorAll('#presets button')) b.classList.toggle('on', b.dataset.p === U.STATE.preset);
+
+  // ticker strip
+  const STRIP = ['SP500', 'XYZ100', 'NIFTY', 'JP225', 'KR200', 'VIX', 'GOLD', 'CL', 'EURUSD', 'USDJPY', 'BTC', 'ETH'];
+  let us10 = null;
+  S.snap('treasury-curve.json').then((j) => { const l = j.rows[j.rows.length - 1]; us10 = { v: l[j.tenors.indexOf('10 Yr') + 1], d: l[0] }; strip(); }).catch(() => {});
+  function strip() {
+    $('strip').innerHTML = STRIP.map((s) => { const r = S.resolve(s); return r ? `<span data-go="${s} GP">${U.esc(s)}<b>${r.kind === 'fx' ? U.fmtNum(r.last, r.last > 20 ? 3 : 5) : U.money(r.last)}</b><i class="${U.cls(r.chg)}">${U.fmtPct(r.chg)}</i></span>` : ''; }).join('') +
+      (us10 && U.fin(us10.v) ? `<span data-go="YCRV">US10Y<b>${us10.v.toFixed(2)}%</b><i class="muted">${us10.d}</i></span>` : '');
+  }
+  strip();
+  $('strip').onclick = (e) => { const g = e.target.closest('[data-go]'); if (g) U.runCommand(g.dataset.go); };
+
+  // clock
+  const tick = () => { const d = new Date(); $('clock').textContent = d.toISOString().slice(11, 19) + ' UTC · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' local'; };
+  tick(); setInterval(tick, 1000);
+
+  // command bar
+  const cmd = $('cmd'), ac = $('ac'); let sel = -1, sug = [];
+  const showAc = () => { sug = U.suggestions(cmd.value); sel = -1; ac.innerHTML = sug.map((s, i) => `<div data-i="${i}">${U.esc(s.label)}</div>`).join(''); ac.classList.toggle('open', sug.length > 0); };
+  cmd.oninput = showAc;
+  cmd.onkeydown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!sug.length) return; sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + sug.length) % sug.length; [...ac.children].forEach((d, i) => d.classList.toggle('sel', i === sel)); }
+    else if (e.key === 'Enter') { const v = sel >= 0 ? sug[sel].text : cmd.value; if (U.runCommand(v)) { cmd.value = ''; ac.classList.remove('open'); cmd.blur(); } else U.toast('Unknown command', 'Type HELP for the list.'); }
+    else if (e.key === 'Escape') { ac.classList.remove('open'); cmd.blur(); }
+  };
+  ac.onmousedown = (e) => { const d = e.target.closest('[data-i]'); if (d) { e.preventDefault(); U.runCommand(sug[+d.dataset.i].text); cmd.value = ''; ac.classList.remove('open'); } };
+  cmd.onblur = () => setTimeout(() => ac.classList.remove('open'), 150);
+  document.addEventListener('keydown', (e) => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'SELECT') { e.preventDefault(); cmd.focus(); } if (e.key === 'Escape') { const m = document.querySelector('.tile.max'); if (m) m.classList.remove('max'); } });
+
+  // panel actions
+  const tileOf = (el) => { const s = el.closest('.tile'); return s ? U.tiles.find((t) => t.id === +s.dataset.id) : null; };
+  const rerender = (t) => U.refresh(t, true);
+  $('grid').addEventListener('click', async (e) => {
+    const t = tileOf(e.target); if (!t) return;
+    const a = e.target.closest('[data-a]'), d = (k) => { const el = e.target.closest(`[data-${k}]`); return el ? el.dataset[k] : null; };
+    if (a) {
+      const act = a.dataset.a;
+      if (act === 'ask') return U.askClaude(t);
+      if (act === 'csv') return U.downloadCsv(t);
+      if (act === 'size') { const ws = [3, 4, 6, 8, 12]; t.w = ws[(ws.indexOf(t.w) + 1) % ws.length]; U.applySize(t); U.persistLayout(); return setTimeout(() => rerender(t), 50); }
+      if (act === 'tall') { t.h = t.h === 2 ? 1 : 2; U.applySize(t); U.persistLayout(); return setTimeout(() => rerender(t), 50); }
+      if (act === 'max') { t.el.classList.toggle('max'); return setTimeout(() => rerender(t), 50); }
+      if (act === 'reload') return rerender(t);
+      if (act === 'close') return U.removeTile(t);
+      if (act === 'notify') { if (typeof Notification !== 'undefined') { const p = await Notification.requestPermission(); U.toast(p === 'granted' ? 'Notifications on' : 'Notifications blocked', p === 'granted' ? 'Alerts will also pop up outside this tab.' : 'Your browser said no.'); } return rerender(t); }
+    }
+    let v;
+    if ((v = d('tab')) != null) { t.state[d('key') || 'tab'] = v; t.state.sort = null; return rerender(t); }
+    if ((v = d('sort')) != null) { const s = t.state.sort; t.state.sort = { k: isNaN(+v) ? v : +v, dir: s && String(s.k) === v ? -s.dir : -1 }; return rerender(t); }
+    if ((v = d('iv'))) { t.state.iv = v; t.state.offset = 0; return rerender(t); }
+    if ((v = d('ind'))) { t.state.ind[v] = !t.state.ind[v]; return rerender(t); }
+    if ((v = d('lower'))) { t.state.lower = v; return rerender(t); }
+    if ((v = d('unwatch'))) { U.STATE.watch = U.STATE.watch.filter((x) => x !== v); U.save(); return rerender(t); }
+    if ((v = d('cc'))) { t.state.cc = v; t.state.tab = 'one'; return rerender(t); }
+    if ((v = d('series'))) { t.state.series = v; return rerender(t); }
+    if ((v = d('deltx')) != null) { U.STATE.txns.splice(+v, 1); U.save(); return rerender(t); }
+    if ((v = d('delalert'))) { U.STATE.alerts = U.STATE.alerts.filter((x) => String(x.id) !== v); U.save(); return rerender(t); }
+    if ((v = d('rearm'))) { const r = U.STATE.alerts.find((x) => String(x.id) === v); if (r) { r.armed = true; if (r.kind === 'up' || r.kind === 'down') r.base = S.lastPrice(r.sym); } U.save(); return rerender(t); }
+    if ((v = d('copy'))) { navigator.clipboard && navigator.clipboard.writeText(v).then(() => U.toast('Copied', v)); return; }
+    if ((v = d('go'))) { e.preventDefault(); U.runCommand(v); }
+  });
+  $('grid').addEventListener('change', (e) => { const f = e.target.closest('form[data-form]'); if (f && e.target.tagName === 'SELECT' && ['cc', 'ecocc'].includes(f.dataset.form)) f.requestSubmit(); });
+  $('grid').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target, t = tileOf(f), v = Object.fromEntries(new FormData(f).entries());
+    if (!t) return;
+    const kind = f.dataset.form;
+    if (kind === 'watch') { const s = String(v.sym || '').trim().toUpperCase(); if (!s) return; if (!S.resolve(s)) return U.toast('Not found', `${s} has no free price. Try NVDA, GOLD, BTC, EURUSD or NIFTY.`, 'err'); if (!U.STATE.watch.includes(s)) U.STATE.watch.push(s); U.save(); }
+    else if (kind === 'conv') Object.assign(t.state, { amt: +v.amt || 0, from: v.from, to: v.to });
+    else if (kind === 'cc') t.state.cc = v.cc;
+    else if (kind === 'ecocc') t.state.cc = v.cc;
+    else if (kind === 'eqs') t.state.expr = v.expr;
+    else if (kind === 'comp') { t.state.list = String(v.list || '').toUpperCase().split(/[\s,]+/).filter(Boolean).slice(0, 8); t.state.days = +v.days || 365; U.STATE.compare = t.state.list; U.save(); }
+    else if (kind === 'txn') {
+      const sym = String(v.sym).trim().toUpperCase(), qty = +v.qty, price = v.price ? +v.price : S.lastPrice(sym);
+      if (!(qty > 0)) return U.toast('Quantity must be positive', '', 'err');
+      if (!(price > 0)) return U.toast('No price', `Enter a price for ${sym}: it has no free live price.`, 'err');
+      const next = U.STATE.txns.concat({ sym, side: v.side, qty, price, when: new Date().toISOString().slice(0, 16).replace('T', ' ') });
+      try { Z.portfolio(next, {}); } catch (err) { return U.toast('Not added', err.message, 'err'); }
+      U.STATE.txns = next; U.save();
+    } else if (kind === 'alert') {
+      const sym = String(v.sym).trim().toUpperCase(), value = +v.value, now = S.lastPrice(sym);
+      if (!(now > 0)) return U.toast('No price', `${sym} has no free live price to watch.`, 'err');
+      if (!Number.isFinite(value)) return U.toast('Enter a level', '', 'err');
+      U.STATE.alerts.push({ id: Date.now(), sym, kind: v.kind, value, base: now, armed: true }); U.save();
+    }
+    U.refresh(t, true);
+  });
+
+  // refresh loop: each panel on its own schedule
+  setInterval(() => { for (const t of U.tiles) U.refresh(t, false); }, 1000);
+  let lastSeen = {};
+  setInterval(async () => {
+    try { await S.refreshUniverse(); } catch (_) { return; }
+    strip();
+    const quotes = {};
+    for (const a of U.STATE.alerts) { const r = S.resolve(a.sym); if (r && r.last > 0) quotes[a.sym] = { prev: lastSeen[a.sym] || NaN, last: r.last, funding: r.funding }; }
+    if (U.STATE.alerts.some((a) => a.armed)) {
+      const fired = await TZB.alerts(U.STATE.alerts.filter((a) => a.armed), quotes).catch(() => []);
+      for (const id of fired) {
+        const a = U.STATE.alerts.find((x) => x.id === id); if (!a) continue;
+        a.armed = false;
+        const text = `${a.sym} ${a.kind === 'funding' ? 'funding ' + (quotes[a.sym].funding * 100).toFixed(4) + '%/h' : 'at ' + U.fmtPrice(quotes[a.sym].last)} (${a.kind} ${a.value})`;
+        U.STATE.fired.push({ at: Date.now(), text }); if (U.STATE.fired.length > 100) U.STATE.fired.shift();
+        U.toast('🔔 Alert: ' + a.sym, text, 'warn');
+        try { if (Notification.permission === 'granted') new Notification('Terminal Zero alert', { body: text }); } catch (_) {}
+      }
+      if (fired.length) U.save();
+    }
+    for (const s of Object.keys(quotes)) lastSeen[s] = quotes[s].last;
+  }, 15000);
+  let rz = 0;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { for (const c of document.querySelectorAll('canvas[data-draw]')) c._draw && c._draw(); }, 200); });
+})().catch((e) => { document.body.insertAdjacentHTML('afterbegin', `<div style="padding:16px;color:#fca5a5">Terminal Zero couldn’t start: ${String(e && e.message || e)}</div>`); });
+</script>
+</body>
+</html>

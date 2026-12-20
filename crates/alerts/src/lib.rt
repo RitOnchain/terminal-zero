@@ -1,0 +1,42 @@
+//! Price and funding alerts.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use tz_types::AlertKind;
+
+pub struct Rule {
+    pub id: f64,
+    pub sym: String,
+    pub kind: AlertKind,
+    pub value: f64,
+    /// The price when the rule was set, for percentage moves.
+    pub base: f64,
+    pub armed: bool,
+}
+
+pub fn kind_from(s: &str) -> Option<AlertKind> {
+    match s {
+        "above" => Some(AlertKind::Above),
+        "below" => Some(AlertKind::Below),
+        "up" => Some(AlertKind::Up),
+        "down" => Some(AlertKind::Down),
+        "funding" => Some(AlertKind::Funding),
+        _ => None,
+    }
+}
+
+/// Whether a rule fires between the previous and the latest price. `funding` is the
+/// funding rate per hour as a decimal (NaN when the market has none).
+pub fn fires(rule: &Rule, prev: f64, last: f64, funding: f64) -> bool {
+    if !rule.armed || !(last > 0.0) {
+        return false;
+    }
+    match rule.kind {
+        AlertKind::Above => prev > 0.0 && prev < rule.value && last >= rule.value,
+        AlertKind::Below => prev > 0.0 && prev > rule.value && last <= rule.value,
+        AlertKind::Up => rule.base > 0.0 && (last / rule.base - 1.0) * 100.0 >= rule.value,
+        AlertKind::Down => rule.base > 0.0 && (1.0 - last / rule.base) * 100.0 >= rule.value,
+        AlertKind::Funding => funding.is_finite() && funding.abs() * 100.0 >= rule.value,
+    }
+}

@@ -1,0 +1,184 @@
+//! The equity screener's filter language: comparisons joined by `and` and `or`, with
+//! brackets, e.g. "pe < 25 and margin > 10% or (div > 0 and roe >= 0.15)". A row that
+//! lacks a field, or has a value that isn't a finite number, doesn't match.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum Op {
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+    Ne,
+}
+
+pub enum Node {
+    Or(Vec<Node>),
+    And(Vec<Node>),
+    Cmp(String, Op, f64),
+}
+
+enum Tok {
+    Open,
+    Close,
+    And,
+    Or,
+    Op(Op),
+    Num(f64),
+    Id(String),
+}
+
+fn lex(s: &str) -> Result<Vec<Tok>, String> {
+    let b = s.as_bytes();
+    let mut out: Vec<Tok> = Vec::new();
+    let mut i: usize = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' { i += 1; continue; }
+        if c == b'(' { out.push(Tok::Open); i += 1; continue; }
+        if c == b')' { out.push(Tok::Close); i += 1; continue; }
+        let next = if i + 1 < b.len() { b[i + 1] } else { 0 };
+        if next == b'=' && (c == b'<' || c == b'>' || c == b'!' || c == b'=') {
+            out.push(Tok::Op(if c == b'<' { Op::Le } else if c == b'>' { Op::Ge } else if c == b'!' { Op::Ne } else { Op::Eq }));
+            i += 2;
+            continue;
+        }
+        if c == b'<' { out.push(Tok::Op(Op::Lt)); i += 1; continue; }
+        if c == b'>' { out.push(Tok::Op(Op::Gt)); i += 1; continue; }
+        if c == b'=' { out.push(Tok::Op(Op::Eq)); i += 1; continue; }
+        // number: -?digits(.digits)?(e-?digits)?%?
+        let mut j = i;
+        if j < b.len() && b[j] == b'-' { j += 1; }
+        let ds = j;
+        while j < b.len() && b[j] >= b'0' && b[j] <= b'9' { j += 1; }
+        if j > ds {
+            if j + 1 < b.len() && b[j] == b'.' && b[j + 1] >= b'0' && b[j + 1] <= b'9' {
+                j += 1;
+                while j < b.len() && b[j] >= b'0' && b[j] <= b'9' { j += 1; }
+            }
+            if j < b.len() && (b[j] == b'e' || b[j] == b'E') {
+                let mut k = j + 1;
+                if k < b.len() && b[k] == b'-' { k += 1; }
+                let es = k;
+                while k < b.len() && b[k] >= b'0' && b[k] <= b'9' { k += 1; }
+                if k > es { j = k; }
+            }
+            let text = &s[i..j];
+            let mut v = match text.parse::<f64>() {
+                Ok(v) => v,
+                Err(_) => return Err(format!("Unexpected \"{}\" in the filter", c as char)),
+            };
+            if j < b.len() && b[j] == b'%' { v /= 100.0; j += 1; }
+            out.push(Tok::Num(v));
+            i = j;
+            continue;
+        }
+        if (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_' {
+            let mut k = i + 1;
+            while k < b.len() && ((b[k] >= b'a' && b[k] <= b'z') || (b[k] >= b'A' && b[k] <= b'Z') || (b[k] >= b'0' && b[k] <= b'9') || b[k] == b'_') { k += 1; }
+            let w = s[i..k].to_ascii_lowercase();
+            if w == "and" { out.push(Tok::And); } else if w == "or" { out.push(Tok::Or); } else { out.push(Tok::Id(w)); }
+            i = k;
+            continue;
+        }
+        return Err(format!("Unexpected \"{}\" in the filter", c as char));
+    }
+    Ok(out)
+}
+
+fn expect(t: &[Tok], p: &mut usize, what: &str) -> Result<(), String> {
+    let ok = match (t.get(*p), what) {
+        (Some(Tok::Close), ")") => true,
+        _ => false,
+    };
+    if ok { *p += 1; Ok(()) } else { Err(format!("Expected {} in the filter", what)) }
+}
+
+fn atom(t: &[Tok], p: &mut usize) -> Result<Node, String> {
+    if let Some(Tok::Open) = t.get(*p) {
+        *p += 1;
+        let e = expr(t, p)?;
+        expect(t, p, ")")?;
+        return Ok(e);
+    }
+    let field = match t.get(*p) { Some(Tok::Id(s)) => s.clone(), _ => return Err(String::from("Expected id in the filter")) };
+    *p += 1;
+    let op = match t.get(*p) { Some(Tok::Op(o)) => *o, _ => return Err(String::from("Expected op in the filter")) };
+    *p += 1;
+    let n = match t.get(*p) { Some(Tok::Num(n)) => *n, _ => return Err(String::from("Expected num in the filter")) };
+    *p += 1;
+    Ok(Node::Cmp(field, op, n))
+}
+
+fn term(t: &[Tok], p: &mut usize) -> Result<Node, String> {
+    let mut xs: Vec<Node> = Vec::new();
+    xs.push(atom(t, p)?);
+    while let Some(Tok::And) = t.get(*p) {
+        *p += 1;
+        xs.push(atom(t, p)?);
+    }
+    Ok(Node::And(xs))
+}
+
+fn expr(t: &[Tok], p: &mut usize) -> Result<Node, String> {
+    let mut xs: Vec<Node> = Vec::new();
+    xs.push(term(t, p)?);
+    while let Some(Tok::Or) = t.get(*p) {
+        *p += 1;
+        xs.push(term(t, p)?);
+    }
+    Ok(Node::Or(xs))
+}
+
+/// Compiles a filter; an empty filter matches every row.
+pub fn compile(src: &str) -> Result<Node, String> {
+    let t = lex(src)?;
+    if t.len() == 0 {
+        return Ok(Node::Or(Vec::new()));
+    }
+    let mut p: usize = 0;
+    let e = expr(&t, &mut p)?;
+    if p != t.len() {
+        return Err(String::from("Unexpected text at the end of the filter"));
+    }
+    Ok(e)
+}
+
+/// Whether a row, given as (field, value) pairs, matches.
+pub fn matches(node: &Node, row: &[(String, f64)]) -> bool {
+    match node {
+        Node::Or(xs) => {
+            if xs.len() == 0 { return true; }
+            let mut i: usize = 0;
+            while i < xs.len() { if matches(&xs[i], row) { return true; } i += 1; }
+            false
+        }
+        Node::And(xs) => {
+            let mut i: usize = 0;
+            while i < xs.len() { if !matches(&xs[i], row) { return false; } i += 1; }
+            true
+        }
+        Node::Cmp(f, op, n) => {
+            let mut i: usize = 0;
+            while i < row.len() {
+                if row[i].0 == *f {
+                    let v = row[i].1;
+                    if !v.is_finite() { return false; }
+                    return match op {
+                        Op::Lt => v < *n,
+                        Op::Le => v <= *n,
+                        Op::Gt => v > *n,
+                        Op::Ge => v >= *n,
+                        Op::Eq => v == *n,
+                        Op::Ne => v != *n,
+                    };
+                }
+                i += 1;
+            }
+            false
+        }
+    }
+}

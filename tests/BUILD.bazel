@@ -1,0 +1,22 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "conformance",
+    deps = [
+        "@rattle//library/std",
+        "//crates/types:tz_types",
+        "//crates/json:tz_json",
+        "//crates/analytics:tz_analytics",
+        "//crates/time:tz_time",
+        "//crates/portfolio:tz_portfolio",
+        "//crates/alerts:tz_alerts",
+        "//crates/commands:tz_commands",
+        "//crates/screener:tz_screener",
+    ],
+)
+
+rattle_test(
+    name = "conformance_test",
+    size = "small",
+    crate = ":conformance",
+)

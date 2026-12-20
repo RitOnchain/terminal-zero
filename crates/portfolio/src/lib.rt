@@ -1,0 +1,130 @@
+//! A paper portfolio with average-cost accounting. Money and quantities are fixed-point
+//! micro-units, and products use i128, so totals never drift from float rounding.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use tz_types::{PRICE_SCALE, TxSide};
+
+pub struct Tx {
+    pub sym: String,
+    pub side: TxSide,
+    pub qty: f64,
+    pub price: f64,
+}
+
+pub struct Row {
+    pub sym: String,
+    pub qty: f64,
+    pub avg: f64,
+    pub cost: f64,
+    pub price: f64,
+    pub value: f64,
+    pub pnl: f64,
+    pub pnl_pct: f64,
+    pub weight: f64,
+    pub priced: bool,
+}
+
+pub struct Portfolio {
+    pub rows: Vec<Row>,
+    pub value: f64,
+    pub cost: f64,
+    pub pnl: f64,
+    pub realized: f64,
+    pub pnl_pct: f64,
+}
+
+pub fn to_micro(v: f64) -> i128 {
+    (v * (PRICE_SCALE as f64)).round() as i128
+}
+
+pub fn from_micro(m: i128) -> f64 {
+    (m as f64) / (PRICE_SCALE as f64)
+}
+
+/// Positions, values and profit and loss from transactions in time order and the latest
+/// prices (0 or missing means no price).
+pub fn build(txns: &[Tx], prices: &[(String, f64)]) -> Result<Portfolio, String> {
+    let scale = PRICE_SCALE as i128;
+    let mut syms: Vec<String> = Vec::new();
+    let mut qty: Vec<i128> = Vec::new();
+    let mut cost: Vec<i128> = Vec::new();
+    let mut realized: i128 = 0;
+    let mut i: usize = 0;
+    while i < txns.len() {
+        let tx = &txns[i];
+        let q = to_micro(tx.qty);
+        let p = to_micro(tx.price);
+        if q <= 0 || p <= 0 {
+            return Err(String::from("Quantity and price must be positive"));
+        }
+        let mut k: usize = 0;
+        while k < syms.len() && syms[k] != tx.sym { k += 1; }
+        if k == syms.len() {
+            syms.push(tx.sym.clone());
+            qty.push(0);
+            cost.push(0);
+        }
+        match tx.side {
+            TxSide::Buy => {
+                qty[k] += q;
+                cost[k] += (q * p) / scale;
+            }
+            TxSide::Sell => {
+                if q > qty[k] {
+                    return Err(format!("Cannot sell more {} than you hold", tx.sym));
+                }
+                let cost_out = if qty[k] > 0 { (cost[k] * q) / qty[k] } else { 0 };
+                realized += (q * p) / scale - cost_out;
+                qty[k] -= q;
+                cost[k] -= cost_out;
+            }
+        }
+        i += 1;
+    }
+    let mut rows: Vec<Row> = Vec::new();
+    let mut value: i128 = 0;
+    let mut total_cost: i128 = 0;
+    let mut k: usize = 0;
+    while k < syms.len() {
+        if qty[k] != 0 {
+            let mut px: i128 = 0;
+            let mut j: usize = 0;
+            while j < prices.len() {
+                if prices[j].0 == syms[k] && prices[j].1 > 0.0 { px = to_micro(prices[j].1); }
+                j += 1;
+            }
+            let v = (qty[k] * px) / scale;
+            value += v;
+            total_cost += cost[k];
+            let avg = if qty[k] > 0 { (cost[k] * scale) / qty[k] } else { 0 };
+            rows.push(Row {
+                sym: syms[k].clone(), qty: from_micro(qty[k]), avg: from_micro(avg), cost: from_micro(cost[k]), price: from_micro(px),
+                value: from_micro(v), pnl: from_micro(v - cost[k]), pnl_pct: 0.0, weight: 0.0, priced: px > 0,
+            });
+        }
+        k += 1;
+    }
+    let total_value = from_micro(value);
+    let mut r: usize = 0;
+    while r < rows.len() {
+        rows[r].weight = if value > 0 { rows[r].value / total_value } else { 0.0 };
+        rows[r].pnl_pct = if rows[r].cost > 0.0 { rows[r].pnl / rows[r].cost } else { 0.0 };
+        r += 1;
+    }
+    // Largest value first; a stable insertion sort keeps ties in transaction order.
+    let mut a: usize = 1;
+    while a < rows.len() {
+        let mut b = a;
+        while b > 0 && rows[b - 1].value < rows[b].value {
+            rows.swap(b - 1, b);
+            b -= 1;
+        }
+        a += 1;
+    }
+    Ok(Portfolio {
+        rows, value: total_value, cost: from_micro(total_cost), pnl: from_micro(value - total_cost), realized: from_micro(realized),
+        pnl_pct: if total_cost > 0 { from_micro(value - total_cost) / from_micro(total_cost) } else { 0.0 },
+    })
+}

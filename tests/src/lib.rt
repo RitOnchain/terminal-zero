@@ -1,0 +1,181 @@
+//! Conformance tests for the Rattle crates. web/engine.test.mjs runs the same cases
+//! against the JavaScript port, so both engines are held to the same numbers.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+use tz_alerts::{Rule, fires};
+#[cfg(test)]
+use tz_analytics::{beta, black_scholes, corr_matrix, cross_rate, curve_at, degree_days, implied_vol, norm_cdf, stats};
+#[cfg(test)]
+use tz_portfolio::{Tx, build};
+#[cfg(test)]
+use tz_time::{civil_from_days, days_from_civil, dst_on, exchanges, session, weekday};
+#[cfg(test)]
+use tz_types::{AlertKind, DstRule, SessionState, TxSide};
+
+#[cfg(test)]
+fn near(a: f64, b: f64, eps: f64) -> bool {
+    (a - b).abs() <= eps
+}
+
+#[cfg(test)]
+fn t(y: i64, m: i64, d: i64, h: i64, mi: i64) -> i64 {
+    days_from_civil(y, m, d) * 86_400 + h * 3_600 + mi * 60
+}
+
+#[test]
+fn normal_distribution() {
+    assert!(near(norm_cdf(0.0), 0.5, 1e-7));
+    assert!(near(norm_cdf(1.96), 0.9750021, 2e-7));
+    assert!(near(norm_cdf(-1.0), 0.1586553, 2e-7));
+}
+
+#[test]
+fn black_scholes_and_implied_volatility() {
+    let c = black_scholes(100.0, 100.0, 1.0, 0.05, 0.2, true);
+    let p = black_scholes(100.0, 100.0, 1.0, 0.05, 0.2, false);
+    assert!(near(c.price, 10.4506, 1e-3));
+    assert!(near(p.price, 5.5735, 1e-3));
+    assert!(near(c.delta, 0.6368, 1e-3));
+    assert!(near(c.gamma, 0.018762, 1e-5));
+    assert!(near(c.price - p.price, 100.0 - 100.0 * (-0.05f64).exp(), 1e-6));
+    assert!(near(implied_vol(c.price, 100.0, 100.0, 1.0, 0.05, true), 0.2, 1e-6));
+    assert!(implied_vol(200.0, 100.0, 100.0, 1.0, 0.05, true).is_nan());
+}
+
+#[test]
+fn statistics_beta_and_correlation() {
+    let s = vec![(0.0, 100.0), (86_400.0, 110.0), (172_800.0, 99.0), (259_200.0, 108.9)];
+    let st = stats(&s, 252.0);
+    assert_eq!(st.returns, 3);
+    assert!(near(st.total_return, 0.089, 1e-12));
+    assert!(near(st.max_drawdown, -0.1, 1e-12));
+    assert!(near(st.var95, 0.1 - 0.2 * 0.1, 1e-12));
+    let a = vec![(0.0, 100.0), (86_400.0, 102.0), (172_800.0, 101.0), (259_200.0, 105.0), (345_600.0, 104.0)];
+    let r = beta(&a, &a);
+    assert!(near(r.beta, 1.0, 1e-12));
+    assert!(near(r.corr, 1.0, 1e-12));
+    let b: Vec<(f64, f64)> = a.iter().map(|p| (p.0, 50.0 + (p.1 - 100.0) / 2.0)).collect();
+    let m = corr_matrix(&[a.clone(), b]);
+    assert!(near(m[0][0], 1.0, 0.0));
+    assert!(near(m[0][1], m[1][0], 1e-12));
+}
+
+#[test]
+fn yield_curve_interpolation() {
+    let xs = [0.25, 1.0, 2.0, 5.0, 10.0, 30.0];
+    let ys = [4.3, 4.1, 3.9, 3.95, 4.2, 4.6];
+    let at = curve_at(&xs, &ys, &[0.25, 3.0, 7.0, 20.0, 30.0, 40.0]);
+    assert!(near(at[0], 4.3, 1e-12));
+    assert!(near(at[4], 4.6, 1e-12));
+    assert!(near(at[5], 4.6, 1e-12));
+    assert!(at[1] >= 3.9 && at[1] <= 3.95);
+    assert!(at[2] >= 3.95 && at[2] <= 4.2);
+}
+
+#[test]
+fn daylight_saving_and_sessions() {
+    assert!(!dst_on(DstRule::Us, -300, t(2026, 3, 8, 6, 59)));
+    assert!(dst_on(DstRule::Us, -300, t(2026, 3, 8, 7, 0)));
+    assert!(!dst_on(DstRule::Us, -300, t(2026, 11, 1, 6, 0)));
+    assert!(dst_on(DstRule::Eu, 0, t(2026, 3, 29, 1, 0)));
+    assert!(!dst_on(DstRule::Eu, 0, t(2026, 10, 25, 1, 0)));
+    assert!(dst_on(DstRule::Au, 600, t(2026, 4, 4, 15, 59)));
+    assert!(!dst_on(DstRule::Au, 600, t(2026, 4, 4, 16, 0)));
+    assert!(dst_on(DstRule::Au, 600, t(2026, 10, 3, 16, 0)));
+    let (y, m, d) = civil_from_days(days_from_civil(2024, 2, 29));
+    assert!(y == 2024 && m == 2 && d == 29);
+    assert_eq!(weekday(days_from_civil(2026, 12, 21)), 1);
+    let ex = exchanges();
+    let ny = &ex[0];
+    let open = session(ny, t(2026, 12, 21, 15, 0), &[]);
+    assert!(open.state == SessionState::Open);
+    assert!(open.local == "10:00");
+    assert_eq!(open.minutes, 360);
+    assert!(session(ny, t(2026, 12, 25, 15, 0), &[String::from("2026-12-25")]).state == SessionState::Holiday);
+    assert!(session(ny, t(2026, 12, 19, 15, 0), &[]).state == SessionState::Weekend);
+    assert!(session(&ex[6], t(2026, 7, 1, 7, 30), &[]).state == SessionState::Open);
+    assert!(session(&ex[24], t(2026, 12, 21, 3, 0), &[]).state == SessionState::Lunch);
+    assert!(session(&ex[36], t(2026, 12, 21, 0, 0), &[]).local == "11:00");
+}
+
+#[test]
+fn portfolio_with_average_cost() {
+    let tx = vec![
+        Tx { sym: String::from("NVDA"), side: TxSide::Buy, qty: 10.0, price: 100.0 },
+        Tx { sym: String::from("NVDA"), side: TxSide::Buy, qty: 10.0, price: 120.0 },
+        Tx { sym: String::from("NVDA"), side: TxSide::Sell, qty: 5.0, price: 130.0 },
+        Tx { sym: String::from("BTC"), side: TxSide::Buy, qty: 0.5, price: 40_000.0 },
+    ];
+    let p = build(&tx, &[(String::from("NVDA"), 125.0), (String::from("BTC"), 50_000.0)]).unwrap();
+    assert!(near(p.realized, 100.0, 1e-9));
+    let n = &p.rows[1];
+    assert!(n.sym == "NVDA");
+    assert!(near(n.qty, 15.0, 1e-9) && near(n.avg, 110.0, 1e-9) && near(n.value, 1_875.0, 1e-9) && near(n.pnl, 225.0, 1e-9));
+    assert!(near(p.value, 26_875.0, 1e-9));
+    let bad = build(&[Tx { sym: String::from("X"), side: TxSide::Sell, qty: 1.0, price: 1.0 }], &[]);
+    assert!(bad.is_err());
+}
+
+#[test]
+fn alerts() {
+    let r = |kind: AlertKind, value: f64, base: f64, armed: bool| Rule { id: 1.0, sym: String::from("X"), kind, value, base, armed };
+    assert!(fires(&r(AlertKind::Above, 100.0, 0.0, true), 99.0, 101.0, f64::NAN));
+    assert!(!fires(&r(AlertKind::Above, 100.0, 0.0, true), 101.0, 102.0, f64::NAN));
+    assert!(fires(&r(AlertKind::Below, 100.0, 0.0, true), 101.0, 100.0, f64::NAN));
+    assert!(fires(&r(AlertKind::Up, 5.0, 100.0, true), 104.0, 105.0, f64::NAN));
+    assert!(!fires(&r(AlertKind::Down, 5.0, 100.0, true), 96.0, 96.0, f64::NAN));
+    assert!(fires(&r(AlertKind::Funding, 0.01, 0.0, true), 1.0, 1.0, -0.0002));
+    assert!(!fires(&r(AlertKind::Above, 100.0, 0.0, false), 99.0, 101.0, f64::NAN));
+}
+
+#[test]
+fn commands() {
+    let c = tz_commands::parse("nvda des").unwrap();
+    assert!(c.0 == "DES" && c.1.unwrap() == "NVDA");
+    let c2 = tz_commands::parse("DES NVDA <GO>").unwrap();
+    assert!(c2.0 == "DES" && c2.1.unwrap() == "NVDA");
+    let c3 = tz_commands::parse("eco").unwrap();
+    assert!(c3.0 == "ECO" && c3.1.is_none());
+    let c4 = tz_commands::parse("AAPL").unwrap();
+    assert!(c4.0 == "GP" && c4.1.unwrap() == "AAPL");
+    assert!(tz_commands::parse("btc corr").unwrap().0 == "COMP");
+    assert!(tz_commands::parse("   ").is_none());
+}
+
+#[test]
+fn screener_expressions() {
+    let row = |pe: f64, margin: f64| vec![(String::from("pe"), pe), (String::from("margin"), margin)];
+    let a = row(10.0, 0.3);
+    let b = row(40.0, 0.05);
+    let c = row(15.0, 0.02);
+    let e = tz_screener::compile("pe < 20 and margin > 10%").unwrap();
+    assert!(tz_screener::matches(&e, &a) && !tz_screener::matches(&e, &b) && !tz_screener::matches(&e, &c));
+    let e2 = tz_screener::compile("pe >= 40 or (pe < 20 and margin < 0.05)").unwrap();
+    assert!(!tz_screener::matches(&e2, &a) && tz_screener::matches(&e2, &b) && tz_screener::matches(&e2, &c));
+    assert!(tz_screener::matches(&tz_screener::compile("").unwrap(), &a));
+    assert!(tz_screener::compile("pe <").is_err());
+}
+
+#[test]
+fn json_round_trip() {
+    let v = tz_json::parse("{\"a\":[1,2.5,-3e2],\"b\":\"x\\u00e9\\n\",\"c\":null,\"d\":true}").unwrap();
+    assert!(near(v.get("a").unwrap().as_arr().unwrap()[2].as_f64().unwrap(), -300.0, 0.0));
+    assert!(v.get("b").unwrap().as_str().unwrap() == "xé\n");
+    let mut out = String::new();
+    tz_json::write(&v, &mut out);
+    assert!(out == "{\"a\":[1,2.5,-300],\"b\":\"xé\\n\",\"c\":null,\"d\":true}");
+    assert!(tz_json::parse("{\"a\":1,}").is_err());
+    assert!(tz_json::parse("[1e999]").is_err());
+}
+
+#[test]
+fn fx_crosses_and_degree_days() {
+    assert!(near(cross_rate(0.92, 92.5), 92.5 / 0.92, 1e-12));
+    let (h, c) = degree_days(40.0);
+    assert!(h == 25.0 && c == 0.0);
+    let (h2, c2) = degree_days(80.0);
+    assert!(h2 == 0.0 && c2 == 15.0);
+}

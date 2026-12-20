@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "tz_portfolio",
+    deps = ["@rattle//library/std", "//crates/types:tz_types"],
+    visibility = ["//visibility:public"],
+)

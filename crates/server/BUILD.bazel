@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# The Terminal Zero server: one optimized x86-64 Linux executable that serves the page
+# and answers its calculation and storage API. The page (src/assets/terminal.html) is
+# compiled in with include_str!, since a crate's files are the ones under src/.
+rattle_binary(
+    name = "terminal_zero",
+    o3 = True,
+    deps = [
+        "@rattle//library/std",
+        "//crates/types:tz_types",
+        "//crates/json:tz_json",
+        "//crates/analytics:tz_analytics",
+        "//crates/time:tz_time",
+        "//crates/portfolio:tz_portfolio",
+        "//crates/alerts:tz_alerts",
+        "//crates/commands:tz_commands",
+        "//crates/screener:tz_screener",
+    ],
+)

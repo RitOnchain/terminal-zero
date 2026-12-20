@@ -1,0 +1,246 @@
+//! A small, strict HTTP/1.1 reader and writer: one request per connection, JSON bodies of
+//! at most MAX_BODY bytes, nothing else.
+
+#![dialect(Rust)]
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::time::{Duration, Instant};
+
+pub struct HttpRequest {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    /// Lower-cased values of the headers the server checks.
+    pub host: String,
+    pub origin: String,
+    pub fetch_site: String,
+    /// The X-Terminal-Zero header, which only Terminal Zero's own page sends.
+    pub app_header: bool,
+    /// Value of X-Terminal-Zero-Token, for servers started with TERMINAL_ZERO_TOKEN.
+    pub token: String,
+    pub body: String,
+}
+
+/// What reading a request produced.
+pub enum ReadOutcome {
+    Request(HttpRequest),
+    /// A malformed or unsupported request: reply with this status and message.
+    Reject(&'static str, &'static str),
+    /// The client sent nothing or went away: close quietly.
+    Closed,
+}
+
+pub const MAX_HEADER_BYTES: usize = 16_384;
+pub const MAX_BODY: usize = 2 * 1024 * 1024;
+/// The whole request must arrive within this time, however slowly it trickles in.
+const DEADLINE: Duration = Duration::from_secs(15);
+
+fn header_end(data: &[u8]) -> Option<usize> {
+    let n = data.len();
+    let mut i: usize = 0;
+    while i + 4 <= n {
+        if data[i] == b'\r' && data[i + 1] == b'\n' && data[i + 2] == b'\r' && data[i + 3] == b'\n' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Reads one request: its head must be complete within MAX_HEADER_BYTES, the request line
+/// must be "METHOD /target HTTP/1.x", and a body needs a Content-Length of at most
+/// MAX_BODY. Everything must arrive within DEADLINE.
+pub fn read_http_request(stream: &mut TcpStream) -> ReadOutcome {
+    let started = Instant::now();
+    let mut data: Vec<u8> = Vec::with_capacity(2048);
+    let mut buf = [0u8; 8192];
+    let mut end: usize = 0;
+    loop {
+        if let Some(e) = header_end(&data) {
+            end = e;
+            break;
+        }
+        if data.len() >= MAX_HEADER_BYTES {
+            return ReadOutcome::Reject("431 Request Header Fields Too Large", "Request headers are too large");
+        }
+        if started.elapsed() > DEADLINE {
+            return ReadOutcome::Reject("408 Request Timeout", "The request took too long to arrive");
+        }
+        let n = match stream.read(&mut buf) {
+            Ok(k) => k,
+            Err(_) => {
+                return if data.len() == 0 { ReadOutcome::Closed } else { ReadOutcome::Reject("408 Request Timeout", "The request took too long to arrive") };
+            }
+        };
+        if n == 0 {
+            return if data.len() == 0 { ReadOutcome::Closed } else { ReadOutcome::Reject("400 Bad Request", "Incomplete request headers") };
+        }
+        data.extend_from_slice(&buf[..n]);
+    }
+
+    let head = String::from_utf8_lossy(&data[..end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let first_line = match lines.next() {
+        Some(l) => l,
+        None => return ReadOutcome::Reject("400 Bad Request", "Missing request line"),
+    };
+    let mut tokens = first_line.split_whitespace();
+    let method = match tokens.next() {
+        Some(m) => String::from(m),
+        None => return ReadOutcome::Reject("400 Bad Request", "Missing method"),
+    };
+    let target = match tokens.next() {
+        Some(t) => String::from(t),
+        None => return ReadOutcome::Reject("400 Bad Request", "Missing request target"),
+    };
+    match tokens.next() {
+        Some(v) if v == "HTTP/1.1" || v == "HTTP/1.0" => {}
+        _ => return ReadOutcome::Reject("505 HTTP Version Not Supported", "Only HTTP/1.0 and HTTP/1.1 are supported"),
+    }
+    if tokens.next().is_some() || !target.starts_with("/") {
+        return ReadOutcome::Reject("400 Bad Request", "Malformed request line");
+    }
+
+    let mut host = String::new();
+    let mut origin = String::new();
+    let mut fetch_site = String::new();
+    let mut app_header = false;
+    let mut token = String::new();
+    let mut length: usize = 0;
+    for line in lines {
+        let (name, value) = match line.split_once(':') {
+            Some(p) => p,
+            None => return ReadOutcome::Reject("400 Bad Request", "Malformed header line"),
+        };
+        let name = name.trim();
+        let value = value.trim();
+        if name.eq_ignore_ascii_case("content-length") {
+            length = match value.parse::<usize>() {
+                Ok(n) => n,
+                Err(_) => return ReadOutcome::Reject("400 Bad Request", "Invalid Content-Length"),
+            };
+            if length > MAX_BODY {
+                return ReadOutcome::Reject("413 Payload Too Large", "Request bodies are limited to 2 MB");
+            }
+        } else if name.eq_ignore_ascii_case("transfer-encoding") {
+            return ReadOutcome::Reject("501 Not Implemented", "Transfer-Encoding is not supported; send a Content-Length");
+        } else if name.eq_ignore_ascii_case("host") {
+            host = value.to_ascii_lowercase();
+        } else if name.eq_ignore_ascii_case("origin") {
+            origin = value.to_ascii_lowercase();
+        } else if name.eq_ignore_ascii_case("sec-fetch-site") {
+            fetch_site = value.to_ascii_lowercase();
+        } else if name.eq_ignore_ascii_case("x-terminal-zero-token") {
+            token = String::from(value);
+        } else if name.eq_ignore_ascii_case("x-terminal-zero") {
+            app_header = true;
+        }
+    }
+
+    // The body: what already arrived after the head, then the rest.
+    let mut body: Vec<u8> = Vec::with_capacity(length);
+    if length > 0 {
+        let already = &data[end + 4..];
+        let take = if already.len() < length { already.len() } else { length };
+        body.extend_from_slice(&already[..take]);
+        while body.len() < length {
+            if started.elapsed() > DEADLINE {
+                return ReadOutcome::Reject("408 Request Timeout", "The request took too long to arrive");
+            }
+            let n = match stream.read(&mut buf) {
+                Ok(k) => k,
+                Err(_) => return ReadOutcome::Reject("408 Request Timeout", "The request took too long to arrive"),
+            };
+            if n == 0 {
+                return ReadOutcome::Reject("400 Bad Request", "Incomplete request body");
+            }
+            let room = length - body.len();
+            let take2 = if n < room { n } else { room };
+            body.extend_from_slice(&buf[..take2]);
+        }
+    }
+    let body = match String::from_utf8(body) {
+        Ok(s) => s,
+        Err(_) => return ReadOutcome::Reject("400 Bad Request", "The request body must be UTF-8 JSON"),
+    };
+
+    let mut pq = target.splitn(2, '?');
+    let path = String::from(pq.next().unwrap_or("/"));
+    let query = String::from(pq.next().unwrap_or(""));
+    ReadOutcome::Request(HttpRequest { method, path, query, host, origin, fetch_site, app_header, token, body })
+}
+
+fn hex_value(c: u8) -> Option<u8> {
+    if c >= b'0' && c <= b'9' {
+        Some(c - b'0')
+    } else if c >= b'a' && c <= b'f' {
+        Some(c - b'a' + 10)
+    } else if c >= b'A' && c <= b'F' {
+        Some(c - b'A' + 10)
+    } else {
+        None
+    }
+}
+
+/// Decodes `%XX` escapes and `+` as a space.
+pub fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'+' {
+            out.push(b' ');
+            i += 1;
+        } else if c == b'%' && i + 2 < bytes.len() {
+            match (hex_value(bytes[i + 1]), hex_value(bytes[i + 2])) {
+                (Some(h), Some(l)) => {
+                    out.push(h * 16 + l);
+                    i += 3;
+                }
+                _ => {
+                    out.push(c);
+                    i += 1;
+                }
+            }
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+pub fn query_param(query: &str, key: &str) -> Option<String> {
+    for pair in query.split('&') {
+        let mut kv = pair.splitn(2, '=');
+        if let (Some(k), Some(v)) = (kv.next(), kv.next()) {
+            if k == key {
+                return Some(percent_decode(v));
+            }
+        }
+    }
+    None
+}
+
+pub fn write_response(stream: &mut TcpStream, status: &str, content_type: &str, body: &str) {
+    let header = format!(
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
+        status,
+        content_type,
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body.as_bytes());
+    let _ = stream.flush();
+}
+
+pub fn write_json(stream: &mut TcpStream, body: &str) {
+    write_response(stream, "200 OK", "application/json", body);
+}
+
+pub fn write_error(stream: &mut TcpStream, status: &str, message: &str) {
+    let body = format!("{{\"ok\":false,\"error\":\"{}\"}}", tz_json::escape(message));
+    write_response(stream, status, "application/json", &body);
+}

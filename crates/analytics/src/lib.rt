@@ -1,0 +1,396 @@
+//! Market analytics: returns, volatility, drawdown, value at risk, beta and correlation,
+//! Black-Scholes prices, Greeks and implied volatility, yield-curve interpolation, FX
+//! crosses and degree days. web/engine.js is a line-for-line port, and the conformance
+//! tests hold both to the same numbers.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+pub const PI: f64 = 3.141592653589793;
+pub const SQRT_2: f64 = 1.4142135623730951;
+
+/// A copy sorted ascending (insertion sort: inputs are a few thousand values at most).
+pub fn sorted(xs: &[f64]) -> Vec<f64> {
+    let mut a: Vec<f64> = xs.to_vec();
+    let mut i: usize = 1;
+    while i < a.len() {
+        let x = a[i];
+        let mut j = i;
+        while j > 0 && a[j - 1] > x {
+            a[j] = a[j - 1];
+            j -= 1;
+        }
+        a[j] = x;
+        i += 1;
+    }
+    a
+}
+
+/// Linear-interpolated quantile of sorted values, q in [0, 1].
+pub fn quantile(s: &[f64], q: f64) -> f64 {
+    let n = s.len();
+    if n == 0 {
+        return f64::NAN;
+    }
+    let pos = q * ((n - 1) as f64);
+    let lo = pos.floor() as usize;
+    let frac = pos - (lo as f64);
+    if lo + 1 < n { s[lo] + (s[lo + 1] - s[lo]) * frac } else { s[lo] }
+}
+
+/// Simple returns of consecutive points of a (time, value) series.
+pub fn returns(series: &[(f64, f64)]) -> Vec<f64> {
+    let mut out: Vec<f64> = Vec::new();
+    let mut i: usize = 1;
+    while i < series.len() {
+        let a = series[i - 1].1;
+        let b = series[i].1;
+        if a > 0.0 && b > 0.0 {
+            out.push(b / a - 1.0);
+        }
+        i += 1;
+    }
+    out
+}
+
+pub struct Stats {
+    pub points: usize,
+    pub returns: usize,
+    pub mean: f64,
+    pub stdev: f64,
+    pub ann_vol: f64,
+    pub ann_return: f64,
+    pub total_return: f64,
+    pub sharpe: f64,
+    pub max_drawdown: f64,
+    pub var95: f64,
+    pub cvar95: f64,
+    pub best: f64,
+    pub worst: f64,
+}
+
+/// Summary statistics of a price series; ppy is periods per year (252 or 365).
+pub fn stats(series: &[(f64, f64)], ppy: f64) -> Stats {
+    let r = returns(series);
+    let n = r.len();
+    let mut out = Stats {
+        points: series.len(), returns: n, mean: f64::NAN, stdev: f64::NAN, ann_vol: f64::NAN, ann_return: f64::NAN,
+        total_return: f64::NAN, sharpe: f64::NAN, max_drawdown: f64::NAN, var95: f64::NAN, cvar95: f64::NAN, best: f64::NAN, worst: f64::NAN,
+    };
+    if n < 2 {
+        return out;
+    }
+    let mut s = 0.0;
+    let mut i: usize = 0;
+    while i < n { s += r[i]; i += 1; }
+    let mean = s / (n as f64);
+    let mut v = 0.0;
+    i = 0;
+    while i < n { v += (r[i] - mean) * (r[i] - mean); i += 1; }
+    let sd = (v / ((n - 1) as f64)).sqrt();
+    let first = series[0].1;
+    let last = series[series.len() - 1].1;
+    let mut peak = series[0].1;
+    let mut mdd = 0.0;
+    i = 0;
+    while i < series.len() {
+        let p = series[i].1;
+        if p > peak { peak = p; }
+        let dd = if peak > 0.0 { p / peak - 1.0 } else { 0.0 };
+        if dd < mdd { mdd = dd; }
+        i += 1;
+    }
+    let so = sorted(&r);
+    let q = quantile(&so, 0.05);
+    let mut tail = 0.0;
+    let mut tn: usize = 0;
+    i = 0;
+    while i < n { if so[i] <= q { tail += so[i]; tn += 1; } i += 1; }
+    out.mean = mean;
+    out.stdev = sd;
+    out.ann_vol = sd * ppy.sqrt();
+    out.total_return = if first > 0.0 { last / first - 1.0 } else { f64::NAN };
+    out.ann_return = if first > 0.0 && last > 0.0 { (last / first).powf(ppy / (n as f64)) - 1.0 } else { f64::NAN };
+    out.sharpe = if sd > 0.0 { (mean / sd) * ppy.sqrt() } else { f64::NAN };
+    out.max_drawdown = mdd;
+    out.var95 = -q;
+    out.cvar95 = if tn > 0 { -(tail / (tn as f64)) } else { f64::NAN };
+    out.best = so[n - 1];
+    out.worst = so[0];
+    out
+}
+
+fn day_of(t: f64) -> i64 {
+    (t / 86_400.0).floor() as i64
+}
+
+/// Keeps the UTC days both series have, in the order of `a`. For a day that appears more
+/// than once in `b`, its last value counts.
+pub fn align(a: &[(f64, f64)], b: &[(f64, f64)]) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
+    let mut xa: Vec<(f64, f64)> = Vec::new();
+    let mut xb: Vec<(f64, f64)> = Vec::new();
+    let mut i: usize = 0;
+    while i < a.len() {
+        let d = day_of(a[i].0);
+        let mut found = false;
+        let mut val = 0.0;
+        let mut j: usize = 0;
+        while j < b.len() {
+            if day_of(b[j].0) == d { found = true; val = b[j].1; }
+            j += 1;
+        }
+        if found {
+            let t = (d as f64) * 86_400.0;
+            xa.push((t, a[i].1));
+            xb.push((t, val));
+        }
+        i += 1;
+    }
+    (xa, xb)
+}
+
+pub fn pearson(x: &[f64], y: &[f64]) -> f64 {
+    let n = if x.len() < y.len() { x.len() } else { y.len() };
+    if n < 3 {
+        return f64::NAN;
+    }
+    let mut mx = 0.0;
+    let mut my = 0.0;
+    let mut i: usize = 0;
+    while i < n { mx += x[i]; my += y[i]; i += 1; }
+    mx /= n as f64;
+    my /= n as f64;
+    let mut sxy = 0.0;
+    let mut sxx = 0.0;
+    let mut syy = 0.0;
+    i = 0;
+    while i < n {
+        let dx = x[i] - mx;
+        let dy = y[i] - my;
+        sxy += dx * dy;
+        sxx += dx * dx;
+        syy += dy * dy;
+        i += 1;
+    }
+    if sxx > 0.0 && syy > 0.0 { sxy / (sxx * syy).sqrt() } else { f64::NAN }
+}
+
+pub struct Beta {
+    pub beta: f64,
+    pub corr: f64,
+    pub n: usize,
+}
+
+/// Beta and correlation of an asset's returns against a benchmark's, on common days.
+pub fn beta(asset: &[(f64, f64)], bench: &[(f64, f64)]) -> Beta {
+    let (a, b) = align(asset, bench);
+    let ra = returns(&a);
+    let rb = returns(&b);
+    let n = if ra.len() < rb.len() { ra.len() } else { rb.len() };
+    if n < 3 {
+        return Beta { beta: f64::NAN, corr: f64::NAN, n };
+    }
+    let mut ma = 0.0;
+    let mut mb = 0.0;
+    let mut i: usize = 0;
+    while i < n { ma += ra[i]; mb += rb[i]; i += 1; }
+    ma /= n as f64;
+    mb /= n as f64;
+    let mut cov = 0.0;
+    let mut vb = 0.0;
+    i = 0;
+    while i < n {
+        cov += (ra[i] - ma) * (rb[i] - mb);
+        vb += (rb[i] - mb) * (rb[i] - mb);
+        i += 1;
+    }
+    Beta { beta: if vb > 0.0 { cov / vb } else { f64::NAN }, corr: pearson(&ra, &rb), n }
+}
+
+/// Pairwise correlation of daily returns.
+pub fn corr_matrix(list: &[Vec<(f64, f64)>]) -> Vec<Vec<f64>> {
+    let k = list.len();
+    let mut m: Vec<Vec<f64>> = Vec::with_capacity(k);
+    let mut i: usize = 0;
+    while i < k {
+        let mut row: Vec<f64> = Vec::with_capacity(k);
+        let mut j: usize = 0;
+        while j < k {
+            if i == j {
+                row.push(1.0);
+            } else {
+                let (a, b) = align(&list[i], &list[j]);
+                row.push(pearson(&returns(&a), &returns(&b)));
+            }
+            j += 1;
+        }
+        m.push(row);
+        i += 1;
+    }
+    m
+}
+
+/// erfc by the Chebyshev fit from Numerical Recipes (relative error under 1.2e-7).
+pub fn erfc(x: f64) -> f64 {
+    let z = x.abs();
+    let t = 1.0 / (1.0 + 0.5 * z);
+    let r = t * (-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))).exp();
+    if x >= 0.0 { r } else { 2.0 - r }
+}
+
+pub fn norm_cdf(x: f64) -> f64 {
+    0.5 * erfc(-x / SQRT_2)
+}
+
+pub fn norm_pdf(x: f64) -> f64 {
+    (-0.5 * x * x).exp() / (2.0 * PI).sqrt()
+}
+
+pub struct Greeks {
+    pub price: f64,
+    pub delta: f64,
+    pub gamma: f64,
+    /// Per 1 percentage point of volatility.
+    pub vega: f64,
+    /// Per calendar day.
+    pub theta: f64,
+    /// Per 1 percentage point of rates.
+    pub rho: f64,
+}
+
+/// Black-Scholes price and Greeks; t in years, r and v as decimals.
+pub fn black_scholes(s: f64, k: f64, t: f64, r: f64, v: f64, call: bool) -> Greeks {
+    if !(s > 0.0 && k > 0.0 && t > 0.0 && v > 0.0) {
+        return Greeks { price: f64::NAN, delta: f64::NAN, gamma: f64::NAN, vega: f64::NAN, theta: f64::NAN, rho: f64::NAN };
+    }
+    let st = t.sqrt();
+    let d1 = ((s / k).ln() + (r + 0.5 * v * v) * t) / (v * st);
+    let d2 = d1 - v * st;
+    let df = (-r * t).exp();
+    let pdf = norm_pdf(d1);
+    let price = if call { s * norm_cdf(d1) - k * df * norm_cdf(d2) } else { k * df * norm_cdf(-d2) - s * norm_cdf(-d1) };
+    let theta = if call {
+        (-(s * pdf * v) / (2.0 * st) - r * k * df * norm_cdf(d2)) / 365.0
+    } else {
+        (-(s * pdf * v) / (2.0 * st) + r * k * df * norm_cdf(-d2)) / 365.0
+    };
+    Greeks {
+        price,
+        delta: if call { norm_cdf(d1) } else { norm_cdf(d1) - 1.0 },
+        gamma: pdf / (s * v * st),
+        vega: (s * pdf * st) / 100.0,
+        theta,
+        rho: if call { (k * t * df * norm_cdf(d2)) / 100.0 } else { (-k * t * df * norm_cdf(-d2)) / 100.0 },
+    }
+}
+
+/// Implied volatility by bisection between 0.01% and 500%; NaN when no volatility gives
+/// the price.
+pub fn implied_vol(price: f64, s: f64, k: f64, t: f64, r: f64, call: bool) -> f64 {
+    if !(price > 0.0 && s > 0.0 && k > 0.0 && t > 0.0) {
+        return f64::NAN;
+    }
+    let mut lo = 0.0001;
+    let mut hi = 5.0;
+    let plo = black_scholes(s, k, t, r, lo, call).price;
+    let phi = black_scholes(s, k, t, r, hi, call).price;
+    if price < plo || price > phi {
+        return f64::NAN;
+    }
+    let mut i: usize = 0;
+    while i < 100 {
+        let mid = 0.5 * (lo + hi);
+        if black_scholes(s, k, t, r, mid, call).price < price { lo = mid; } else { hi = mid; }
+        i += 1;
+    }
+    0.5 * (lo + hi)
+}
+
+/// Monotone cubic (Fritsch-Carlson) interpolation of a curve with ascending xs.
+pub fn curve_at(xs: &[f64], ys: &[f64], at: &[f64]) -> Vec<f64> {
+    let n = if xs.len() < ys.len() { xs.len() } else { ys.len() };
+    let mut out: Vec<f64> = Vec::with_capacity(at.len());
+    if n == 0 {
+        let mut k: usize = 0;
+        while k < at.len() { out.push(f64::NAN); k += 1; }
+        return out;
+    }
+    if n == 1 {
+        let mut k: usize = 0;
+        while k < at.len() { out.push(ys[0]); k += 1; }
+        return out;
+    }
+    let mut d: Vec<f64> = Vec::with_capacity(n - 1);
+    let mut i: usize = 0;
+    while i < n - 1 { d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i])); i += 1; }
+    let mut m: Vec<f64> = Vec::with_capacity(n);
+    i = 0;
+    while i < n { m.push(0.0); i += 1; }
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    i = 1;
+    while i < n - 1 {
+        m[i] = if d[i - 1] * d[i] <= 0.0 { 0.0 } else { (d[i - 1] + d[i]) / 2.0 };
+        i += 1;
+    }
+    i = 0;
+    while i < n - 1 {
+        if d[i] == 0.0 {
+            m[i] = 0.0;
+            m[i + 1] = 0.0;
+        } else {
+            let a = m[i] / d[i];
+            let b = m[i + 1] / d[i];
+            let h = a * a + b * b;
+            if h > 9.0 {
+                let tau = 3.0 / h.sqrt();
+                m[i] = tau * a * d[i];
+                m[i + 1] = tau * b * d[i];
+            }
+        }
+        i += 1;
+    }
+    let mut k: usize = 0;
+    while k < at.len() {
+        let x = at[k];
+        if x <= xs[0] {
+            out.push(ys[0]);
+        } else if x >= xs[n - 1] {
+            out.push(ys[n - 1]);
+        } else {
+            let mut j: usize = 0;
+            while j < n - 2 && x > xs[j + 1] { j += 1; }
+            let h = xs[j + 1] - xs[j];
+            let t = (x - xs[j]) / h;
+            let t2 = t * t;
+            let t3 = t2 * t;
+            out.push((2.0 * t3 - 3.0 * t2 + 1.0) * ys[j] + (t3 - 2.0 * t2 + t) * h * m[j] + (-2.0 * t3 + 3.0 * t2) * ys[j + 1] + (t3 - t2) * h * m[j + 1]);
+        }
+        k += 1;
+    }
+    out
+}
+
+/// Price of one unit of currency a in currency b, from rates quoted per US dollar.
+pub fn cross_rate(per_usd_a: f64, per_usd_b: f64) -> f64 {
+    if per_usd_a > 0.0 && per_usd_b > 0.0 { per_usd_b / per_usd_a } else { f64::NAN }
+}
+
+/// Heating and cooling degree days from a daily mean temperature in °F (base 65 °F).
+pub fn degree_days(tf: f64) -> (f64, f64) {
+    let hdd = if 65.0 - tf > 0.0 { 65.0 - tf } else { 0.0 };
+    let cdd = if tf - 65.0 > 0.0 { tf - 65.0 } else { 0.0 };
+    (hdd, cdd)
+}
+
+/// Rebases a series to 100 at its first value.
+pub fn rebase(series: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let f = if series.len() > 0 { series[0].1 } else { 0.0 };
+    let mut out: Vec<(f64, f64)> = Vec::with_capacity(series.len());
+    let mut i: usize = 0;
+    while i < series.len() {
+        out.push((series[i].0, if f > 0.0 { (series[i].1 / f) * 100.0 } else { f64::NAN }));
+        i += 1;
+    }
+    out
+}
