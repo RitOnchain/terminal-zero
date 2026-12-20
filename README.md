@@ -1,6 +1,8 @@
 <div align="center">
 
-# ◢ Terminal Zero
+<img src="assets/logo.svg" width="72" height="72" alt="Terminal Zero logo">
+
+# Terminal Zero
 
 **A free, open-source Bloomberg Terminal alternative, written in Anthropic's [Rattle](https://github.com/anthropics/rattle).**
 
