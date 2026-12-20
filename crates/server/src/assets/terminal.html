@@ -1388,10 +1388,13 @@ details summary{cursor:pointer;padding:6px 10px;color:var(--muted)}
     if (!S.universe.xyz.length && !S.universe.core.length) return new Error('The market list from Hyperliquid didn’t load (blocked or unreachable from this network). This panel retries on its next refresh');
     return new Error(`${sym} isn’t available free` + (hint ? '. Try a US stock (NVDA), an index (SP500, NIFTY), a commodity (GOLD), FX (EURUSD) or crypto (BTC)' : ''));
   }
+  // An FX pair's price is a rate in its quote currency, not US dollars: never convert it.
+  const isRate = (r) => r && r.kind === 'fx' && r.src === 'kraken';
+  const px = (r, v) => (isRate(r) ? fmtNum(v, v >= 20 ? 3 : 5) : money(v));
   const quoteCols = (extra = []) => [
     { k: 'sym', label: 'Symbol', f: (r) => `<b>${esc(r.sym)}</b>` },
     { k: 'name', label: 'Name', f: (r) => `<span class="muted">${esc(r.name || '')}</span>` },
-    { k: 'last', label: 'Last', right: true, f: (r) => money(r.last), v: (r) => r.last },
+    { k: 'last', label: 'Last', right: true, f: (r) => px(r, r.last), v: (r) => r.last },
     { k: 'chg', label: 'Chg 24h', right: true, f: (r) => fmtPct(r.chg), cls: (r) => cls(r.chg) },
     ...extra,
   ];
@@ -1462,7 +1465,7 @@ details summary{cursor:pointer;padding:6px 10px;color:var(--muted)}
       if (st.lower === 'macd') { const m = Z.macd(data, 12, 26, 9); lowerData = { lines: [{ color: '#38bdf8', pts: m.macd }, { color: '#f5a524', pts: m.signal }], hist: m.hist }; }
       t.csv = { cols: ['time', 'open', 'high', 'low', 'close', 'volume'], rows: data.map((b) => [new Date(b.t * 1000).toISOString(), b.o, b.h, b.l, b.c, b.v]) };
       const last = r.last || (data.length ? data[data.length - 1].c : NaN);
-      t.body.innerHTML = `<div class="qhead"><b>${esc(r.name || r.sym)}</b> <span class="big">${money(last)}</span> <span class="${cls(r.chg)}">${fmtPct(r.chg)}</span>
+      t.body.innerHTML = `<div class="qhead"><b>${esc(r.name || r.sym)}</b> <span class="big">${px(r, last)}</span> <span class="${cls(r.chg)}">${fmtPct(r.chg)}</span>
         <span class="muted">${esc(r.kind)} · ${r.src === 'hl' ? 'Hyperliquid ' + esc(r.id) : r.src === 'kraken' ? 'Kraken ' + esc(r.pair || r.sym + 'xUSD') : 'Binance ' + esc(r.bn)}</span>
         ${r.funding != null && fin(r.funding) ? `<span class="muted">funding ${(r.funding * 100).toFixed(4)}%/h · OI ${fmtBig(r.oi)}</span>` : ''}</div>
         <div class="tools">${IVS.map(([k, l]) => `<button data-iv="${k}" class="${st.iv === k ? 'on' : ''}">${l}</button>`).join('')}<span class="sp"></span>
