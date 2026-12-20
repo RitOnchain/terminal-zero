@@ -135,7 +135,30 @@ fn expr(t: &[Tok], p: &mut usize) -> Result<Node, String> {
 
 /// Compiles a filter; an empty filter matches every row.
 pub fn compile(src: &str) -> Result<Node, String> {
+    if src.len() > 2000 {
+        return Err(String::from("The filter is too long"));
+    }
     let t = lex(src)?;
+    // Bound the recursion: at most 32 nested brackets.
+    let mut depth: usize = 0;
+    let mut i: usize = 0;
+    while i < t.len() {
+        match &t[i] {
+            Tok::Open => {
+                depth += 1;
+                if depth > 32 {
+                    return Err(String::from("Too many brackets in the filter"));
+                }
+            }
+            Tok::Close => {
+                if depth > 0 {
+                    depth -= 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
     if t.len() == 0 {
         return Ok(Node::Or(Vec::new()));
     }

@@ -63,17 +63,34 @@ fn is_symbol(t: &str) -> bool {
 /// Parses a command into (function, symbol). A bare symbol opens its chart.
 pub fn parse(input: &str) -> Option<(&'static str, Option<String>)> {
     let up = input.to_ascii_uppercase().replace("<GO>", " ");
-    let mut func: Option<&'static str> = None;
-    let mut sym: Option<String> = None;
+    // Command words in order (the word as typed, and the function it names), and other symbols.
+    let mut fns: Vec<(String, &'static str)> = Vec::new();
+    let mut syms: Vec<String> = Vec::new();
     for t in up.split_whitespace() {
         if t == "GO" {
             continue;
         }
-        let f = function_of(t);
-        if f.is_some() && func.is_none() {
-            func = f;
-        } else if sym.is_none() && is_symbol(t) {
-            sym = Some(String::from(t));
+        match function_of(t) {
+            Some(f) => fns.push((String::from(t), f)),
+            None => {
+                if is_symbol(t) {
+                    syms.push(String::from(t));
+                }
+            }
+        }
+    }
+    let mut func: Option<&'static str> = None;
+    let mut sym: Option<String> = None;
+    if fns.len() >= 2 && syms.len() == 0 && is_symbol(&fns[0].0) {
+        // Two command words and no other symbol: the first is a ticker, Bloomberg order (HP DES).
+        sym = Some(fns[0].0.clone());
+        func = Some(fns[fns.len() - 1].1);
+    } else {
+        if fns.len() > 0 {
+            func = Some(fns[0].1);
+        }
+        if syms.len() > 0 {
+            sym = Some(syms[0].clone());
         }
     }
     match func {

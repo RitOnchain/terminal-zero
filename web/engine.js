@@ -395,12 +395,15 @@
   function parseCommand(input) {
     const toks = String(input || '').toUpperCase().replace(/<GO>/g, ' ').split(/\s+/).filter((t) => t && t !== 'GO');
     if (!toks.length) return null;
-    let fn = null, sym = null;
+    const isSym = (t) => /^[A-Z0-9][A-Z0-9.:\-_/]{0,23}$/.test(t), fns = [], syms = [];
     for (const t of toks) {
-      const f = FUNCTIONS[t] ? t : ALIASES[t];
-      if (f && !fn) fn = f;
-      else if (!sym && /^[A-Z0-9][A-Z0-9.:\-_/]{0,23}$/.test(t)) sym = t;
+      const f = Object.prototype.hasOwnProperty.call(FUNCTIONS, t) ? t : Object.prototype.hasOwnProperty.call(ALIASES, t) ? ALIASES[t] : null;
+      if (f) fns.push([t, f]); else if (isSym(t)) syms.push(t);
     }
+    let fn = null, sym = null;
+    // Two command words and no other symbol: the first is a ticker, Bloomberg order (HP DES = Helmerich & Payne's description).
+    if (fns.length >= 2 && !syms.length && isSym(fns[0][0])) { sym = fns[0][0]; fn = fns[fns.length - 1][1]; }
+    else { fn = fns.length ? fns[0][1] : null; sym = syms.length ? syms[0] : null; }
     if (!fn) fn = sym ? 'GP' : null;
     return fn ? { fn, sym } : null;
   }
@@ -425,12 +428,14 @@
     return out;
   }
   function compileScreen(src) {
+    if (String(src || '').length > 2000) throw new Error('The filter is too long');
     const t = lexScreen(src); let p = 0;
     const peek = () => t[p], eat = (k) => { if (!t[p] || t[p].k !== k) throw new Error(`Expected ${k} in the filter`); return t[p++]; };
     function expr() { const terms = [term()]; while (peek() && peek().k === 'or') { p++; terms.push(term()); } return { or: terms }; }
     function term() { const xs = [atom()]; while (peek() && peek().k === 'and') { p++; xs.push(atom()); } return { and: xs }; }
+    let depth = 0;
     function atom() {
-      if (peek() && peek().k === '(') { p++; const e = expr(); eat(')'); return e; }
+      if (peek() && peek().k === '(') { if (++depth > 32) throw new Error('Too many brackets in the filter'); p++; const e = expr(); eat(')'); depth--; return e; }
       const f = eat('id').v, op = eat('op').v, n = eat('num').v;
       return { f, op, n };
     }

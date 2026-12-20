@@ -165,7 +165,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<Config>, state_lock: Arc<Mutex<
     if cfg.token.len() == 0 && !host_allowed(&req.host) {
         return http::write_error(&mut stream, "403 Forbidden", "Open Terminal Zero by localhost or an IP address, or set TERMINAL_ZERO_TOKEN to serve it under a domain name");
     }
-    let is_get = req.method == "GET" || req.method == "HEAD";
+    let is_get = req.method == "GET"; // HEAD is refused: a HEAD reply must not carry a body
     let is_post = req.method == "POST";
     if !is_get && !is_post {
         return http::write_error(&mut stream, "405 Method Not Allowed", "Only GET and POST are supported");
@@ -230,7 +230,8 @@ fn main() {
         },
     };
     let loopback_only = host == "127.0.0.1" || host == "localhost" || host == "::1";
-    let addr = format!("{}:{}", host, port);
+    // An IPv6 address such as ::1 needs brackets before the port.
+    let addr = if host.contains(':') && !host.starts_with('[') { format!("[{}]:{}", host, port) } else { format!("{}:{}", host, port) };
     if !loopback_only && token.len() == 0 {
         eprintln!("terminal-zero: warning: listening on {} with no TERMINAL_ZERO_TOKEN, so anyone who can reach it can read and change your saved data", addr);
     }

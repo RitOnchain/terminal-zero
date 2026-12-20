@@ -7,6 +7,9 @@ web/terminal.src.html, and writes:
   docs/index.html                          the hosted page (GitHub Pages)
 
 Run it after editing anything in web/."""
+import base64
+import hashlib
+import re
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
@@ -17,6 +20,11 @@ pfp = (root / "tools" / "pfp.css").read_text().strip()
 for marker in ("<script>/*BUNDLE*/</script>", "/*PFP*/"):
     assert src.count(marker) == 1, f"terminal.src.html must contain {marker} once"
 page = src.replace("<script>/*BUNDLE*/</script>", "<script>\n" + bundle + "</script>").replace("/*PFP*/", pfp)
+# The page allows only its own inline scripts, by hash: no 'unsafe-inline', so injected markup can't run code.
+scripts = re.findall(r"<script>(.*?)</script>", page, flags=re.S)
+assert len(scripts) == 2 and page.count("/*SCRIPT_HASHES*/") == 1
+hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(js.encode()).digest()).decode() + "'" for js in scripts)
+page = page.replace("/*SCRIPT_HASHES*/", hashes)
 for out in (root / "crates" / "server" / "src" / "assets" / "terminal.html", root / "docs" / "index.html"):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page)

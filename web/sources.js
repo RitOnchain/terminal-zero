@@ -14,10 +14,10 @@
 
   // ---------- source registry: what each source is, and how it's doing ----------
   const GEO = {
-    polymarket: 'Polymarket blocks visitors from India and some other countries, so its odds can’t load on this network. Kalshi and Manifold are shown where they load.',
-    kalshi: 'Kalshi blocks visitors from India and some other countries, so its odds can’t load on this network.',
-    gdelt: 'GDELT news search can’t be reached from some networks, including many in India. The other news feeds still work.',
-    bnfut: 'Binance futures data is blocked in some countries, including India. Funding rates from Hyperliquid and Bybit are shown instead.',
+    polymarket: 'Polymarket blocks visitors from some countries, so its odds can’t load on this network. Kalshi and Manifold are shown where they load.',
+    kalshi: 'Kalshi blocks visitors from some countries, so its odds can’t load on this network.',
+    gdelt: 'GDELT news search can’t be reached from some networks. The other news feeds still work.',
+    bnfut: 'Binance futures data is blocked in some countries. Funding rates from Hyperliquid and Bybit are shown instead.',
   };
   const SOURCES = {
     hl: ['Hyperliquid', 'Stock, index, commodity, FX and crypto perps: prices, candles, funding, open interest', 'https://hyperliquid.xyz'],
@@ -26,7 +26,7 @@
     bnfut: ['Binance (futures)', 'Crypto funding rates', 'https://www.binance.com'],
     bybit: ['Bybit', 'Crypto funding and open interest', 'https://www.bybit.com'],
     coinbase: ['Coinbase', 'Crypto spot prices', 'https://www.coinbase.com'],
-    deribit: ['Deribit', 'BTC, ETH and SOL options, DVOL', 'https://www.deribit.com'],
+    deribit: ['Deribit', 'BTC, ETH, SOL and XRP options; DVOL for BTC and ETH', 'https://www.deribit.com'],
     coingecko: ['CoinGecko', 'Crypto market caps, dominance (data by CoinGecko)', 'https://www.coingecko.com'],
     llama: ['DefiLlama', 'DeFi TVL, stablecoins, DEX volume', 'https://defillama.com'],
     mempool: ['mempool.space', 'Bitcoin fees, blocks, hashrate', 'https://mempool.space'],
@@ -65,7 +65,8 @@
     s.state = ok ? 'ok' : 'error'; s.at = Date.now(); s.error = ok ? '' : error || 'failed';
     for (const l of listeners) { try { l(id); } catch (_) { /* a listener's problem */ } }
   }
-  const geoNote = (id) => (GEO[id] && (IN_INDIA || status[id].state === 'error') ? GEO[id] : '');
+  // Shown only when that source actually failed on this network.
+  const geoNote = (id) => (GEO[id] && status[id].state === 'error' ? GEO[id] : '');
 
   // ---------- fetching with a timeout, a cache and one request in flight per URL ----------
   const cache = new Map(), inflight = new Map();
@@ -80,7 +81,8 @@
         const res = await fetch(url, { ...(init || {}), signal: ctl ? ctl.signal : undefined });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const v = as === 'text' ? await res.text() : await res.json();
-        cache.set(key, { v, at: Date.now() }); mark(id, true);
+        cache.set(key, { v, at: Date.now(), ttl }); mark(id, true);
+        if (cache.size > 400) { const now = Date.now(); for (const [k, e] of cache) if (now - e.at > e.ttl) cache.delete(k); while (cache.size > 400) cache.delete(cache.keys().next().value); }
         return v;
       } catch (e) {
         mark(id, false, e.name === 'AbortError' ? 'timed out' : e.message === 'Failed to fetch' ? 'blocked or unreachable from this network' : e.message);
@@ -101,17 +103,18 @@
   const HL = 'https://api.hyperliquid.xyz/info';
   // How trade[XYZ] markets are grouped. Everything not listed is a stock.
   const XYZ_KIND = {
-    index: ['SP500', 'XYZ100', 'JP225', 'KR200', 'NIFTY', 'IBOV', 'DXY', 'VIX', 'VOL', 'MAGS', 'H100', 'BOT'],
+    index: ['SP500', 'XYZ100', 'JP225', 'KR200', 'NIFTY', 'IBOV', 'DXY', 'VIX', 'VOL'],
     fx: ['EUR', 'JPY', 'GBP', 'KRW'],
     commodity: ['GOLD', 'SILVER', 'CL', 'BRENTOIL', 'NATGAS', 'COPPER', 'URANIUM', 'ALUMINIUM', 'PLATINUM', 'PALLADIUM', 'CORN', 'WHEAT', 'TTF', 'HO'],
-    etf: ['EWY', 'EWJ', 'EWZ', 'EWT', 'XLE', 'SMH', 'TLT', 'URNM', 'KRE', 'XBI', 'SOXL', 'SOXS', 'TQQQ', 'KORU', 'MUU', 'SNXX'],
-    preipo: ['OPENAI', 'ANT', 'SPCX', 'DEEPSEEK', 'MINIMAX', 'ZHIPU', 'UNITREE', 'SHEIN', 'CXMT', 'YMTC', 'KSTR', 'CBRS', 'STRC', 'NCLD'],
+    etf: ['MAGS', 'BOT', 'H100', 'EWY', 'EWJ', 'EWZ', 'EWT', 'XLE', 'SMH', 'TLT', 'URNM', 'KRE', 'XBI', 'SOXL', 'SOXS', 'TQQQ', 'KORU', 'MUU', 'SNXX'],
+    // Contracts that began before an IPO. Anthropic (ANT), SpaceX (SPCX) and Cerebras (CBRS) have since listed on Nasdaq, so they count as stocks.
+    preipo: ['OPENAI', 'DEEPSEEK', 'MINIMAX', 'ZHIPU', 'UNITREE', 'SHEIN', 'CXMT', 'YMTC', 'KSTR', 'NCLD'],
   };
   const NAMES = {
     SP500: 'S&P 500', XYZ100: 'Nasdaq-100 (XYZ100)', JP225: 'Nikkei 225', KR200: 'KOSPI 200', NIFTY: 'Nifty 50', IBOV: 'Bovespa', DXY: 'US Dollar Index', VIX: 'VIX volatility',
-    EUR: 'Euro', JPY: 'Japanese yen', GBP: 'British pound', KRW: 'Korean won', GOLD: 'Gold', SILVER: 'Silver', CL: 'WTI crude oil', BRENTOIL: 'Brent crude oil', NATGAS: 'Natural gas',
+    EUR: 'EUR/USD', JPY: 'USD/JPY', GBP: 'GBP/USD', KRW: 'USD/KRW', GOLD: 'Gold', SILVER: 'Silver', CL: 'WTI crude oil', BRENTOIL: 'Brent crude oil', NATGAS: 'Natural gas',
     COPPER: 'Copper', URANIUM: 'Uranium', ALUMINIUM: 'Aluminium', PLATINUM: 'Platinum', PALLADIUM: 'Palladium', CORN: 'Corn', WHEAT: 'Wheat', TTF: 'EU natural gas (TTF)', HO: 'Heating oil',
-    OPENAI: 'OpenAI (pre-IPO)', ANT: 'Anthropic (pre-IPO)', SPCX: 'SpaceX (pre-IPO)', DEEPSEEK: 'DeepSeek (pre-IPO)', RELIANCE: 'Reliance Industries', JIO: 'Jio Platforms', TLT: '20+ year Treasury ETF',
+    OPENAI: 'OpenAI (pre-IPO)', ANT: 'Anthropic', SPCX: 'SpaceX', DEEPSEEK: 'DeepSeek (pre-IPO)', RELIANCE: 'Reliance Industries', JIO: 'Jio Platforms', TLT: '20+ year Treasury ETF',
   };
   const kindOf = (s) => { for (const [k, list] of Object.entries(XYZ_KIND)) if (list.includes(s)) return k; return 'stock'; };
   function hlRows(res, prefix) {
@@ -127,7 +130,7 @@
   const hlCore = async () => hlRows(await postJson('hl', HL, { type: 'metaAndAssetCtxs' }, { ttl: 10000 }), '');
   const HL_IV = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400, '1w': 604800 };
   async function hlCandles(coin, iv, n = 400) {
-    const end = Date.now(), start = end - HL_IV[iv] * 1000 * n;
+    const end = Math.floor(Date.now() / 30000) * 30000, start = end - HL_IV[iv] * 1000 * n; // rounded, so the cache key repeats
     const rows = await postJson('hl', HL, { type: 'candleSnapshot', req: { coin, interval: iv, startTime: start, endTime: end } }, { ttl: 30000 });
     return rows.map((k) => ({ t: Math.floor(k.t / 1000), o: num(k.o), h: num(k.h), l: num(k.l), c: num(k.c), v: num(k.v) * num(k.c) }));
   }
@@ -167,17 +170,23 @@
   }
   const binanceTickers = async (syms) => (await getJson('binance', `${BN}ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(syms))}`, { ttl: 15000 }))
     .map((t) => ({ sym: t.symbol, last: num(t.lastPrice), chg: num(t.priceChangePercent), vol: num(t.quoteVolume) }));
-  const binanceFunding = async () => (await getJson('bnfut', 'https://fapi.binance.com/fapi/v1/premiumIndex', { ttl: 60000, timeout: 8000 }))
-    .map((r) => ({ sym: r.symbol.replace(/USDT$/, ''), funding: num(r.lastFundingRate) / 8, mark: num(r.markPrice) }));
+  // Funding is per settlement; shown per hour using each contract's own interval (8 hours unless the exchange says otherwise).
+  async function binanceFunding() {
+    const [rows, info] = await Promise.all([getJson('bnfut', 'https://fapi.binance.com/fapi/v1/premiumIndex', { ttl: 60000, timeout: 8000 }),
+      getJson('bnfut', 'https://fapi.binance.com/fapi/v1/fundingInfo', { ttl: 3600000, timeout: 8000 }).catch(() => [])]);
+    const hours = new Map((Array.isArray(info) ? info : []).map((x) => [x.symbol, num(x.fundingIntervalHours)]));
+    return rows.map((r) => ({ sym: r.symbol.replace(/USDT$/, ''), funding: num(r.lastFundingRate) / (hours.get(r.symbol) > 0 ? hours.get(r.symbol) : 8), mark: num(r.markPrice) }));
+  }
   const bybitLinear = async () => ((await getJson('bybit', 'https://api.bybit.com/v5/market/tickers?category=linear', { ttl: 30000 })).result.list || [])
-    .filter((r) => /USDT$/.test(r.symbol)).map((r) => ({ sym: r.symbol.replace(/USDT$/, ''), last: num(r.lastPrice), funding: num(r.fundingRate) / 8, oi: num(r.openInterestValue), vol: num(r.turnover24h), chg: num(r.price24hPcnt) * 100 }));
+    .filter((r) => /USDT$/.test(r.symbol)).map((r) => ({ sym: r.symbol.replace(/USDT$/, ''), last: num(r.lastPrice), funding: num(r.fundingRate) / (num(r.fundingIntervalHour) > 0 ? num(r.fundingIntervalHour) : 8), oi: num(r.openInterestValue), vol: num(r.turnover24h), chg: num(r.price24hPcnt) * 100 }));
   const coinbaseSpot = async (p) => num((await getJson('coinbase', `https://api.exchange.coinbase.com/products/${p}/ticker`, { ttl: 15000 })).price);
   const krakenSpot = async (p) => { const j = await getJson('kraken', KR + 'Ticker?pair=' + p, { ttl: 15000 }); const v = Object.values(j.result || {})[0]; return v ? num(v.c[0]) : NaN; };
   const cgGlobal = async () => (await getJson('coingecko', 'https://api.coingecko.com/api/v3/global', { ttl: 300000 })).data;
   const cgMarkets = async () => getJson('coingecko', 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=100&page=1&price_change_percentage=24h,7d', { ttl: 300000 });
   const llamaChains = async () => (await getJson('llama', 'https://api.llama.fi/v2/chains', { ttl: 600000 })).filter((c) => c.tvl > 0).sort((a, b) => b.tvl - a.tvl);
   const llamaStables = async () => (await getJson('llama', 'https://stablecoins.llama.fi/stablecoins?includePrices=false', { ttl: 600000 })).peggedAssets
-    .map((s) => ({ name: s.name, sym: s.symbol, peg: s.pegType, cap: num((s.circulating && Object.values(s.circulating)[0]) || 0), prev: num((s.circulatingPrevWeek && Object.values(s.circulatingPrevWeek)[0]) || 0) })).sort((a, b) => b.cap - a.cap);
+    .filter((s) => s.pegType === 'peggedUSD')
+    .map((s) => ({ name: s.name, sym: s.symbol, peg: s.pegType, cap: num((s.circulating && s.circulating.peggedUSD) || 0), prev: num((s.circulatingPrevWeek && s.circulatingPrevWeek.peggedUSD) || 0) })).sort((a, b) => b.cap - a.cap);
   const llamaDexs = async () => getJson('llama', 'https://api.llama.fi/overview/dexs?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true', { ttl: 600000 });
   async function mempoolStats() {
     const [fees, hr, h] = await Promise.all([
@@ -197,7 +206,7 @@
     return { spot: num(idx.result.index_price), rows: book.result };
   }
   async function deribitDvol(cur) {
-    const end = Date.now(), start = end - 30 * 86400000;
+    const end = Math.floor(Date.now() / 600000) * 600000, start = end - 30 * 86400000;
     const j = await getJson('deribit', `https://www.deribit.com/api/v2/public/get_volatility_index_data?currency=${cur}&start_timestamp=${start}&end_timestamp=${end}&resolution=43200`, { ttl: 600000 });
     return (j.result.data || []).map((r) => [Math.floor(r[0] / 1000), r[4]]);
   }
@@ -301,7 +310,7 @@
 
   // ---------- news ----------
   async function hn(query, days = 3) {
-    const since = Math.floor(Date.now() / 1000) - days * 86400;
+    const since = Math.floor(Date.now() / 300000) * 300 - days * 86400;
     const j = await getJson('hn', `https://hn.algolia.com/api/v1/search?tags=story&query=${encodeURIComponent(query)}&numericFilters=created_at_i>${since}&hitsPerPage=25`, { ttl: 300000 });
     return j.hits.map((h) => ({ title: h.title, url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`, at: h.created_at_i, src: 'Hacker News', score: h.points, comments: `https://news.ycombinator.com/item?id=${h.objectID}` }));
   }

@@ -6,6 +6,8 @@
   'use strict';
   const Z = root.TZ, S = root.ZS, U = root.TZU;
   const { esc, safeUrl, fin, fmtNum, fmtPrice, money, fmtBig, fmtPct, cls, fmtDate, ago, table, lineChart, candleChart, bars, drawLater } = U;
+  const { pxPlain } = U, usdText = U.usd;
+  const fr5 = (v) => fmtNum(v, Math.abs(v) >= 20 ? 3 : 5);
   const B = () => root.TZB;
   const P = {};
   const note = (s) => `<div class="note">${s}</div>`;
@@ -18,17 +20,15 @@
     if (!S.universe.xyz.length && !S.universe.core.length) return new Error('The market list from Hyperliquid didn’t load (blocked or unreachable from this network). This panel retries on its next refresh');
     return new Error(`${sym} isn’t available free` + (hint ? '. Try a US stock (NVDA), an index (SP500, NIFTY), a commodity (GOLD), FX (EURUSD) or crypto (BTC)' : ''));
   }
-  // An FX pair's price is a rate in its quote currency, not US dollars: never convert it.
-  const isRate = (r) => r && r.kind === 'fx' && r.src === 'kraken';
-  const px = (r, v) => (isRate(r) ? fmtNum(v, v >= 20 ? 3 : 5) : money(v));
+  const px = U.px;
   const quoteCols = (extra = []) => [
     { k: 'sym', label: 'Symbol', f: (r) => `<b>${esc(r.sym)}</b>` },
     { k: 'name', label: 'Name', f: (r) => `<span class="muted">${esc(r.name || '')}</span>` },
     { k: 'last', label: 'Last', right: true, f: (r) => px(r, r.last), v: (r) => r.last },
-    { k: 'chg', label: 'Chg 24h', right: true, f: (r) => fmtPct(r.chg), cls: (r) => cls(r.chg) },
+    { k: 'chg', label: 'Change', right: true, f: (r) => fmtPct(r.chg), cls: (r) => cls(r.chg), csvLabel: 'Change %' },
     ...extra,
   ];
-  const tracking = note('Stocks, indices, FX and commodities here are <b>tracking prices</b>: Hyperliquid perps (trade[XYZ]) and Kraken xStocks that follow the real asset. During exchange hours they stay close to it; when the exchange is closed they trade on their own. Not official exchange quotes.');
+  const tracking = note('Stocks, indices, FX and commodities here are <b>tracking prices</b>: Hyperliquid perps (trade[XYZ]) and Kraken xStocks that follow the real asset. During exchange hours they stay close to it; when the exchange is closed they trade on their own. Not official exchange quotes. Index levels are in points and FX as exchange rates; everything else in dollars. Change: last 24 hours on Hyperliquid, since 00:00 UTC on Kraken.');
   let secMap = null;
   async function secTickers() {
     if (secMap) return secMap;
@@ -41,7 +41,7 @@
   async function company(sym) {
     await uni();
     const q = S.resolve(sym);
-    if (q && !['stock', 'etf'].includes(q.kind)) throw new Error(`${sym} here is ${q.kind === 'preipo' ? 'a pre-IPO market' : q.kind === 'index' ? 'an index' : 'a ' + q.kind + ' market'}, not a company with SEC filings`);
+    if (q && !['stock', 'etf', 'preipo'].includes(q.kind)) throw new Error(`${sym} here is ${q.kind === 'preipo' ? 'a pre-IPO market' : q.kind === 'index' ? 'an index' : 'a ' + q.kind + ' market'}, not a company with SEC filings`);
     const m = await secTickers(), c = m.get(sym) || m.get(normT(sym)) || m.get(sym.replace(/-/g, '.'));
     if (!c) throw new Error(`${sym} isn’t in Terminal Zero’s list of US-listed companies (try a US ticker like NVDA or AAPL)`);
     const sub = await S.secSubmissions(c.cik);
@@ -73,7 +73,7 @@
         table(t, quoteCols([
           { k: 'kind', label: 'Type', f: (r) => `<span class="muted">${esc(r.kind || '')}</span>` },
           { k: 'x', label: '', f: (r) => `<button class="x" data-unwatch="${esc(r.sym)}" title="Remove">✕</button>`, csv: () => '' },
-        ]), rows);
+        ]), rows) + tracking;
     },
   };
 
@@ -97,20 +97,22 @@
       const last = r.last || (data.length ? data[data.length - 1].c : NaN);
       t.body.innerHTML = `<div class="qhead"><b>${esc(r.name || r.sym)}</b> <span class="big">${px(r, last)}</span> <span class="${cls(r.chg)}">${fmtPct(r.chg)}</span>
         <span class="muted">${esc(r.kind)} · ${r.src === 'hl' ? 'Hyperliquid ' + esc(r.id) : r.src === 'kraken' ? 'Kraken ' + esc(r.pair || r.sym + 'xUSD') : 'Binance ' + esc(r.bn)}</span>
-        ${r.funding != null && fin(r.funding) ? `<span class="muted">funding ${(r.funding * 100).toFixed(4)}%/h · OI ${fmtBig(r.oi)}</span>` : ''}</div>
+        ${r.funding != null && fin(r.funding) ? `<span class="muted">funding ${fmtNum(r.funding * 100, 5)}%/h · OI ${fmtBig(r.oi)}</span>` : ''}</div>
         <div class="tools">${IVS.map(([k, l]) => `<button data-iv="${k}" class="${st.iv === k ? 'on' : ''}">${l}</button>`).join('')}<span class="sp"></span>
         ${['sma', 'ema', 'bb'].map((k) => `<button data-ind="${k}" class="${st.ind[k] ? 'on' : ''}">${{ sma: 'SMA 20', ema: 'EMA 50', bb: 'Bollinger' }[k]}</button>`).join('')}
-        ${['rsi', 'macd', 'none'].map((k) => `<button data-lower="${k}" class="${st.lower === k ? 'on' : ''}">${k.toUpperCase()}</button>`).join('')}</div>
+        ${['rsi', 'macd', 'none'].map((k) => `<button data-lower="${k}" class="${st.lower === k ? 'on' : ''}">${k.toUpperCase()}</button>`).join('')}<button data-zoom="in" title="Zoom in">＋</button><button data-zoom="out" title="Zoom out">－</button></div>
         <canvas id="c${t.id}" class="chart big-chart"></canvas><div class="hover muted" id="h${t.id}"></div>`;
-      drawLater(t, 'c' + t.id, (c) => candleChart(c, data, { span: st.span || 150, offset: st.offset || 0, overlays: ov, lower: st.lower, lowerData }));
+      drawLater(t, 'c' + t.id, (c) => candleChart(c, data, { span: st.span || 150, offset: st.offset || 0, overlays: ov, lower: st.lower, lowerData, fmt: (v) => pxPlain(r, v) }));
       const c = t.body.querySelector('canvas');
       c.onwheel = (e) => { e.preventDefault(); st.span = Math.max(20, Math.min(data.length, Math.round((st.span || 150) * (e.deltaY > 0 ? 1.15 : 0.87)))); c._draw(); };
       let drag = null;
-      c.onpointerdown = (e) => { drag = { x: e.clientX, off: st.offset || 0 }; c.setPointerCapture(e.pointerId); };
-      c.onpointerup = () => { drag = null; };
+      const readout = (e) => { const h = t.body.querySelector('#h' + t.id); if (h && c._hover) h.textContent = c._hover(e.offsetX); };
+      c.onpointerdown = (e) => { drag = { x: e.clientX, off: st.offset || 0 }; try { c.setPointerCapture(e.pointerId); } catch (_) { /* fine */ } readout(e); };
+      c.onpointerup = () => { drag = null; }; c.onpointercancel = () => { drag = null; };
+      for (const b of t.body.querySelectorAll('[data-zoom]')) b.onclick = () => { st.span = Math.max(20, Math.min(data.length, Math.round((st.span || 150) * (b.dataset.zoom === 'in' ? 0.7 : 1.4)))); c._draw(); };
       c.onpointermove = (e) => {
         if (drag) { const cw = (c.clientWidth - 66) / (st.span || 150); st.offset = Math.max(0, Math.min(data.length - 20, drag.off + Math.round((e.clientX - drag.x) / cw))); c._draw(); }
-        const h = t.body.querySelector('#h' + t.id); if (h && c._hover) h.textContent = c._hover(e.offsetX);
+        readout(e);
       };
       if (r.kind !== 'crypto' && r.kind !== 'fx') t.body.insertAdjacentHTML('beforeend', tracking);
     },
@@ -126,10 +128,10 @@
       const rows = d.map((b, i) => ({ ...b, chg: d[i + 1] ? (b.c / d[i + 1].c - 1) * 100 : NaN }));
       t.body.innerHTML = table(t, [
         { k: 't', label: 'Date (UTC)', f: (x) => fmtDate(x.t), v: (x) => x.t, csv: (x) => fmtDate(x.t) },
-        { k: 'o', label: 'Open', right: true, f: (x) => fmtPrice(x.o) }, { k: 'h', label: 'High', right: true, f: (x) => fmtPrice(x.h) },
-        { k: 'l', label: 'Low', right: true, f: (x) => fmtPrice(x.l) }, { k: 'c', label: 'Close', right: true, f: (x) => fmtPrice(x.c) },
-        { k: 'chg', label: 'Change', right: true, f: (x) => fmtPct(x.chg), cls: (x) => cls(x.chg) }, { k: 'v', label: 'Volume ($)', right: true, f: (x) => fmtBig(x.v, false) },
-      ], rows);
+        { k: 'o', label: 'Open', right: true, f: (x) => pxPlain(r, x.o) }, { k: 'h', label: 'High', right: true, f: (x) => pxPlain(r, x.h) },
+        { k: 'l', label: 'Low', right: true, f: (x) => pxPlain(r, x.l) }, { k: 'c', label: 'Close', right: true, f: (x) => pxPlain(r, x.c) },
+        { k: 'chg', label: 'Change %', right: true, f: (x) => fmtPct(x.chg), cls: (x) => cls(x.chg) }, { k: 'v', label: r.src === 'kraken' && r.kind === 'fx' ? `Volume (${r.sym.slice(3)})` : 'Volume ($)', right: true, f: (x) => fmtBig(x.v, false) },
+      ], rows) + note(`Prices in ${U.unitOf(r) === 'pt' ? 'index points' : U.unitOf(r) === 'rate' ? 'the exchange rate' : esc(U.UI.ccy)}. One row per UTC day.`);
     },
   };
 
@@ -141,18 +143,18 @@
       let items;
       if (mode === 'crypto') items = u.core.filter((r) => r.vol > 0).sort((a, b) => b.vol - a.vol).slice(0, 60);
       else {
-        const seen = new Set(), list = [];
-        for (const r of u.xyz) if ((mode === 'all' || r.kind === 'stock') && r.vol > 0) { seen.add(r.sym); list.push(r); }
+        const seen = new Set(u.xyz.map((r) => r.sym)), list = [];
+        for (const r of u.xyz) if ((mode === 'all' || r.kind === 'stock') && r.vol > 0) list.push(r);
         if (mode === 'stock') for (const r of u.kx) if (!seen.has(r.sym) && r.vol > 0) list.push(r);
         items = list.sort((a, b) => b.vol - a.vol).slice(0, 80);
       }
-      t.body.innerHTML = tabs(t, [['stock', 'Stocks'], ['all', 'Everything'], ['crypto', 'Crypto']]) + `<div class="heat" id="hm${t.id}"></div><div class="muted small">Box size: 24h traded volume. Colour: 24h change.</div>`;
+      t.body.innerHTML = tabs(t, [['stock', 'Stocks'], ['all', 'Everything'], ['crypto', 'Crypto']]) + `<div class="heat" id="hm${t.id}"></div><div class="muted small">Box size: 24h traded volume. Colour: change (24 hours on Hyperliquid, since 00:00 UTC on Kraken).</div>` + tracking;
       t.csv = { cols: ['symbol', 'name', 'last', 'change_24h_pct', 'volume_24h_usd'], rows: items.map((r) => [r.sym, r.name, r.last, r.chg, r.vol]) };
       const box = t.body.querySelector('.heat'), W = box.clientWidth || 400, H = box.clientHeight || 400;
       const rects = Z.treemap(items.map((r) => ({ w: Math.sqrt(r.vol) })), W, H);
       box.innerHTML = items.map((r, i) => {
         const q = rects[i], c = Math.max(-5, Math.min(5, r.chg || 0)), col = c >= 0 ? `rgba(34,197,94,${0.15 + (c / 5) * 0.75})` : `rgba(239,68,68,${0.15 + (-c / 5) * 0.75})`;
-        return `<div class="cell" data-go="${esc(r.sym)} GP" style="left:${q.x}px;top:${q.y}px;width:${q.w}px;height:${q.h}px;background:${col}" title="${esc(r.name)}: ${fmtPct(r.chg)}"><b>${esc(r.sym)}</b>${q.h > 30 && q.w > 40 ? `<span>${fmtPct(r.chg, 1)}</span>` : ''}</div>`;
+        return `<div class="cell" data-go="${esc(r.sym)} GP" style="left:${q.x}px;top:${q.y}px;width:${q.w}px;height:${q.h}px;background:${col}" title="${esc(r.name)}: ${fmtPct(r.chg)}">${q.w > 34 && q.h > 16 ? `<b>${esc(r.sym)}</b>` : ''}${q.h > 30 && q.w > 40 ? `<span>${fmtPct(r.chg, 1)}</span>` : ''}</div>`;
       }).join('');
     },
   };
@@ -160,22 +162,21 @@
     title: 'Most active', src: ['hl', 'kraken'], every: 20000, w: 6,
     async render(t) {
       const u = await uni(), mode = tab(t, [['active', 'Most active'], ['gain', 'Top gainers'], ['lose', 'Top losers'], ['crypto', 'Crypto']]);
-      const seen = new Set(), stocks = [];
-      for (const r of u.xyz.filter((x) => x.kind === 'stock' || x.kind === 'etf')) { seen.add(r.sym); stocks.push(r); }
+      const seen = new Set(u.xyz.map((r) => r.sym)), stocks = u.xyz.filter((x) => x.kind === 'stock' || x.kind === 'etf');
       for (const r of u.kx) if (!seen.has(r.sym)) stocks.push(r);
       let rows = mode === 'crypto' ? u.core.slice() : stocks;
       rows = rows.filter((r) => fin(r.chg)).map((r) => ({ ...r, go: `${r.sym} GP` }));
       const sort = mode === 'gain' ? { k: 'chg', dir: -1 } : mode === 'lose' ? { k: 'chg', dir: 1 } : { k: 'vol', dir: -1 };
-      t.state.sort = null;
+      if (t.state.lastMode !== mode) { t.state.sort = null; t.state.lastMode = mode; } // a column click sticks until the tab changes
       t.body.innerHTML = tabs(t, [['active', 'Most active'], ['gain', 'Top gainers'], ['lose', 'Top losers'], ['crypto', 'Crypto']]) +
-        table(t, quoteCols([{ k: 'vol', label: '24h volume', right: true, f: (r) => fmtBig(r.vol), v: (r) => r.vol }]), rows, { sort, limit: 40 });
+        table(t, quoteCols([{ k: 'vol', label: '24h volume', right: true, f: (r) => fmtBig(r.vol), v: (r) => r.vol }]), rows, { sort, limit: 40 }) + tracking;
     },
   };
 
   // ---------- FXC: currencies ----------
   const MAJ = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'CNY', 'INR'];
   P.FXC = {
-    title: 'Currencies', src: ['kraken', 'erapi', 'hl'], every: 15000, w: 4,
+    title: 'Currencies', src: ['frank', 'kraken', 'erapi', 'hl'], every: 15000, w: 4,
     async render(t) {
       const mode = tab(t, [['live', 'Live majors'], ['matrix', 'Cross rates'], ['all', 'All 160+'], ['conv', 'Converter']]);
       let html = tabs(t, [['live', 'Live majors'], ['matrix', 'Cross rates'], ['all', 'All 160+'], ['conv', 'Converter']]);
@@ -184,8 +185,8 @@
         const rows = u.fx.map((r) => ({ ...r, go: `${r.sym} GP` }));
         if (dxy) rows.push({ ...dxy, go: 'DXY GP', bid: NaN, ask: NaN });
         if (!u.fx.length) html += note(`Kraken’s live FX didn’t load (${esc(S.status.kraken.error || 'no answer')}). The other tabs use daily rates.`);
-        html += table(t, [{ k: 'name', label: 'Pair', f: (r) => `<b>${esc(r.name)}</b>` }, { k: 'bid', label: 'Bid', right: true, f: (r) => fmtNum(r.bid, 5) }, { k: 'ask', label: 'Ask', right: true, f: (r) => fmtNum(r.ask, 5) },
-          { k: 'last', label: 'Last', right: true, f: (r) => fmtNum(r.last, r.last > 20 ? 3 : 5) }, { k: 'chg', label: 'Today', right: true, f: (r) => fmtPct(r.chg), cls: (r) => cls(r.chg) }], rows);
+        html += table(t, [{ k: 'name', label: 'Pair', f: (r) => `<b>${esc(r.name)}</b>` }, { k: 'bid', label: 'Bid', right: true, f: (r) => fr5(r.bid) }, { k: 'ask', label: 'Ask', right: true, f: (r) => fr5(r.ask) },
+          { k: 'last', label: 'Last', right: true, f: (r) => fr5(r.last) }, { k: 'chg', label: 'Since 00:00 UTC', right: true, f: (r) => fmtPct(r.chg), cls: (r) => cls(r.chg) }], rows);
       } else {
         const { rates, at } = await S.fxDaily();
         if (mode === 'matrix') {
@@ -193,16 +194,22 @@
           html += `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>1 unit of</th>${MAJ.map((c) => `<th class="r">${c}</th>`).join('')}</tr></thead><tbody>${MAJ.map((a) => `<tr><td><b>${a}</b></td>${MAJ.map((b) => { const v = Z.crossRate(rates, a, b); return `<td class="r ${a === b ? 'muted' : ''}">${v >= 100 ? fmtNum(v, 2) : fmtNum(v, 4)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
         } else if (mode === 'all') {
           const rows = Object.entries(rates).map(([c, v]) => ({ c, v, inv: 1 / v }));
-          html += table(t, [{ k: 'c', label: 'Currency', f: (r) => `<b>${r.c}</b>` }, { k: 'v', label: 'Per 1 USD', right: true, f: (r) => fmtNum(r.v, 4) }, { k: 'inv', label: 'USD per 1', right: true, f: (r) => fmtNum(r.inv, 6) }], rows);
+          html += table(t, [{ k: 'c', label: 'Currency', f: (r) => `<b>${esc(r.c)}</b>` }, { k: 'v', label: 'Per 1 USD', right: true, f: (r) => fmtNum(r.v, 4) }, { k: 'inv', label: 'USD per 1', right: true, f: (r) => fmtNum(r.inv, 6) }], rows);
         } else {
-          const st = t.state; st.amt = st.amt || 1000; st.from = st.from || 'USD'; st.to = st.to || (S.IN_INDIA ? 'INR' : 'EUR');
-          const opts = (sel) => Object.keys(rates).sort().map((c) => `<option ${c === sel ? 'selected' : ''}>${c}</option>`).join('');
+          const st = t.state; st.amt = fin(+st.amt) ? +st.amt : 1000; st.from = /^[A-Z]{3}$/.test(st.from) ? st.from : 'USD'; if (!/^[A-Z]{3}$/.test(st.to)) st.to = '';
+          st.from = st.from || 'USD'; st.to = st.to || (S.IN_INDIA ? 'INR' : 'EUR');
+          const opts = (sel) => Object.keys(rates).filter((c) => /^[A-Z]{3}$/.test(c)).sort().map((c) => `<option ${c === sel ? 'selected' : ''}>${c}</option>`).join('');
           html += `<form class="conv" data-form="conv"><input name="amt" type="number" step="any" value="${st.amt}"><select name="from">${opts(st.from)}</select> → <select name="to">${opts(st.to)}</select><button>Convert</button></form>
-            <div class="big pad">${fmtNum(st.amt, 2)} ${st.from} = <b>${fmtNum(st.amt * Z.crossRate(rates, st.from, st.to), 4)} ${st.to}</b></div>`;
+            <div class="big pad">${fmtNum(st.amt, 2)} ${esc(st.from)} = <b>${fmtNum(st.amt * Z.crossRate(rates, st.from, st.to), 4)} ${esc(st.to)}</b></div>`;
+          // One year of ECB reference rates for the pair, when the ECB publishes both currencies.
+          let hist = []; if (st.from !== st.to) { try { hist = await S.fxHistory(st.from, st.to, 365); } catch (_) { /* not an ECB currency */ } }
+          if (hist.length > 5) { html += `<h4>${esc(st.from)}/${esc(st.to)}, one year (ECB reference rates)</h4><canvas id="fx${t.id}" class="chart small-chart"></canvas>`; t.csv = { cols: ['date', `${st.from}/${st.to}`], rows: hist.map(([d, v]) => [fmtDate(d), v]) }; }
+          t._fxHist = hist;
         }
         html += note(`Daily reference rates, updated ${ago(at)}. Live majors come from Kraken.`);
       }
       t.body.innerHTML = html;
+      if (mode === 'conv' && t._fxHist && t._fxHist.length > 5) drawLater(t, 'fx' + t.id, (c) => lineChart(c, [{ pts: t._fxHist, label: `${t.state.from}/${t.state.to}` }], { yFmt: (v) => fr5(v), area: true }));
     },
   };
 
@@ -211,8 +218,9 @@
     title: 'Commodities', src: ['hl', 'gold'], every: 20000, w: 4,
     async render(t) {
       const [u, m] = await Promise.all([uni(), S.metals().catch(() => [])]);
-      const rows = u.xyz.filter((r) => r.kind === 'commodity').map((r) => ({ ...r, go: `${r.sym} GP` }));
-      t.body.innerHTML = table(t, quoteCols([{ k: 'oi', label: 'Open interest', right: true, f: (r) => fmtBig(r.oi), v: (r) => r.oi }]), rows, { sort: { k: 'vol', dir: -1 } }) +
+      const UNIT = { GOLD: 'troy oz', SILVER: 'troy oz', PLATINUM: 'troy oz', PALLADIUM: 'troy oz', COPPER: 'lb', CL: 'barrel', BRENTOIL: 'barrel', NATGAS: 'MMBtu', HO: 'gallon', ALUMINIUM: 'tonne', URANIUM: 'lb U3O8' };
+      const rows = u.xyz.filter((r) => r.kind === 'commodity').map((r) => ({ ...r, unit: UNIT[r.sym] ? 'per ' + UNIT[r.sym] : '', go: `${r.sym} GP` }));
+      t.body.innerHTML = table(t, quoteCols([{ k: 'unit', label: 'Unit', f: (r) => `<span class="muted">${esc(r.unit)}</span>` }, { k: 'oi', label: 'Open interest', right: true, f: (r) => fmtBig(r.oi), v: (r) => r.oi }]), rows, { sort: { k: 'vol', dir: -1 } }) +
         `<h4>Metals spot (gold-api.com)</h4>` + table({ state: {}, csv: null }, [{ k: 'name', label: 'Metal', f: (r) => `<b>${esc(r.name)}</b>` }, { k: 'last', label: 'Per troy oz (copper: per lb)', right: true, f: (r) => money(r.last) },
           { k: 'g', label: 'Per gram', right: true, f: (r) => (r.sym === 'HG' ? '—' : money(r.last / 31.1034768)) }], m) + tracking;
     },
@@ -227,7 +235,7 @@
       if (mode === 'us') {
         const [rates, hist, debt] = await Promise.all([S.nyfedLatest(), S.sofrHistory().catch(() => []), S.debtToPenny().catch(() => null)]);
         html += table(t, [{ k: 'type', label: 'Rate', f: (r) => `<b>${esc(r.type)}</b>` }, { k: 'percentRate', label: '%', right: true, f: (r) => fmtNum(r.percentRate, 2) },
-          { k: 'volumeInBillions', label: 'Volume', right: true, f: (r) => (r.volumeInBillions ? '$' + r.volumeInBillions + 'B' : '—') }, { k: 'effectiveDate', label: 'Date' }], rates.filter((r) => fin(r.percentRate)));
+          { k: 'volumeInBillions', label: 'Volume', right: true, f: (r) => (r.volumeInBillions ? '$' + fmtNum(+r.volumeInBillions, 0) + 'B' : '—') }, { k: 'effectiveDate', label: 'Date' }], rates.filter((r) => fin(r.percentRate)));
         html += `<canvas id="s${t.id}" class="chart"></canvas>`;
         if (debt) html += note(`US federal debt to the penny: <b>${fmtBig(+debt.tot_pub_debt_out_amt)}</b> on ${esc(debt.record_date)} (US Treasury).`);
         t.body.innerHTML = html;
@@ -244,7 +252,7 @@
         const [past, next] = await Promise.all([S.auctions(), S.snap('auctions-upcoming.json').catch(() => null)]);
         if (next && next.rows.length) html += `<h4>Upcoming (TreasuryDirect)</h4>` + table({ state: {} }, [{ k: 'date', label: 'Auction' }, { k: 'type', label: 'Type' }, { k: 'term', label: 'Term' }, { k: 'amount', label: 'Offering', right: true, f: (r) => fmtBig(r.amount) }], next.rows.slice(0, 12));
         html += `<h4>Recent results (Fiscal Data)</h4>` + table(t, [{ k: 'auction_date', label: 'Date' }, { k: 'security_type', label: 'Type' }, { k: 'security_term', label: 'Term' },
-          { k: 'high_yield', label: 'High yield %', right: true, f: (r) => fmtNum(+r.high_yield || +r.high_discnt_rate || +r.high_investment_rate, 3) }, { k: 'bid_to_cover_ratio', label: 'Bid/cover', right: true, f: (r) => fmtNum(+r.bid_to_cover_ratio, 2) },
+          { k: 'high_yield', label: 'High yield %', right: true, f: (r) => fmtNum(+r.high_yield || +r.high_investment_rate || +r.high_discnt_rate, 3), v: (r) => +r.high_yield || +r.high_investment_rate || +r.high_discnt_rate }, { k: 'bid_to_cover_ratio', label: 'Bid/cover', right: true, f: (r) => fmtNum(+r.bid_to_cover_ratio, 2) },
           { k: 'offering_amt', label: 'Size', right: true, f: (r) => fmtBig(+r.offering_amt) }], past);
       }
       t.body.innerHTML = html;
@@ -294,8 +302,8 @@
       const fed = [].concat(ka.value || [], pm.value || [], mf.value || []);
       const top = (pe.value || []).slice(0, 20);
       const cols = [{ k: 'q', label: 'Question', f: (r) => `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener">${esc(r.q)}</a>` },
-        { k: 'p', label: 'Yes', right: true, f: (r) => (fin(r.prices[0]) ? `<b>${(r.prices[0] * 100).toFixed(0)}%</b>` : '—'), v: (r) => r.prices[0] },
-        { k: 'vol24', label: '24h vol', right: true, f: (r) => fmtBig(r.vol24, false), v: (r) => r.vol24 }, { k: 'src', label: 'Market', f: (r) => `<span class="muted">${esc(r.src)}</span>` }];
+        { k: 'p', label: 'Yes %', right: true, f: (r) => (fin(r.prices[0]) ? `<b>${(r.prices[0] * 100).toFixed(0)}%</b>` : '—'), v: (r) => r.prices[0] * 100 },
+        { k: 'vol24', label: '24h volume', right: true, f: (r) => (fin(r.vol24) ? (r.src === 'Polymarket' ? '$' + fmtBig(r.vol24, false) : r.src === 'Kalshi' ? fmtBig(r.vol24, false) + ' contracts' : 'M' + fmtBig(r.vol24, false) + ' (play)') : '—'), v: (r) => r.vol24 }, { k: 'src', label: 'Market', f: (r) => `<span class="muted">${esc(r.src)}</span>` }];
       let html = effr ? `<div class="pad small">Fed funds effective rate now: <b>${fmtNum(effr.percentRate, 2)}%</b> (${esc(effr.effectiveDate)}, NY Fed)</div>` : '';
       html += `<h4>Fed decisions</h4>` + table(t, cols, fed, { empty: 'No Fed markets loaded from this network.' });
       if (top.length) html += `<h4>Economy markets (Polymarket)</h4>` + table({ state: {} }, cols, top);
@@ -305,7 +313,7 @@
   };
 
   // ---------- ECST: economy by country ----------
-  const ECST_COLS = [['gdp', 'GDP growth %'], ['cpi', 'Inflation %'], ['unemp', 'Unemployment %'], ['debt', 'Gov. debt % GDP'], ['ca', 'Current account % GDP'], ['size', 'GDP (US$)'], ['pc', 'GDP per person']];
+  const ECST_COLS = [['gdp', 'GDP growth %'], ['cpi', 'Inflation %'], ['unemp', 'Unemployment %'], ['debt', 'Gov. debt % GDP'], ['ca', 'Current account % GDP'], ['size', 'GDP (US$)'], ['pc', 'GDP per person (US$)']];
   P.ECST = {
     title: 'Economy by country', src: ['wb', 'snap', 'oecd', 'eurostat', 'bis'], every: 3600000, w: 8, h: 2,
     async render(t) {
@@ -317,15 +325,15 @@
         const V = {}; ECST_COLS.forEach(([k], i) => { V[k] = vals[i]; });
         if (mode === 'world') {
           const rows = countries.map((c) => { const r = { name: c.name, iso3: c.iso3, region: c.region }; for (const [k] of ECST_COLS) r[k] = V[k][c.iso3] ? V[k][c.iso3].v : NaN; return r; });
-          html += table(t, [{ k: 'name', label: 'Country', f: (r) => `<a data-cc="${r.iso3}">${esc(r.name)}</a>` }, { k: 'region', label: 'Region', f: (r) => `<span class="muted">${esc(r.region)}</span>` },
+          html += table(t, [{ k: 'name', label: 'Country', f: (r) => `<a data-cc="${esc(r.iso3)}">${esc(r.name)}</a>` }, { k: 'region', label: 'Region', f: (r) => `<span class="muted">${esc(r.region)}</span>` },
             ...ECST_COLS.map(([k, l]) => ({ k, label: l, right: true, f: (r) => (k === 'size' || k === 'pc' ? fmtBig(r[k], false) : fmtNum(r[k], 1)), cls: (r) => (k === 'gdp' || k === 'ca' ? cls(r[k]) : '') }))], rows, { sort: { k: 'size', dir: -1 } });
           html += note('World Bank, latest year each country has reported.');
         } else {
           const [imf, rates] = await Promise.all([S.snap('imf-weo.json', 86400000).catch(() => null), S.policyRates().catch(() => [])]);
           const c = countries.find((x) => x.iso3 === st.cc) || countries[0];
-          html += `<form class="inline" data-form="cc"><select name="cc">${countries.sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.iso3}" ${x.iso3 === c.iso3 ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></form>`;
+          html += `<form class="inline" data-form="cc"><select name="cc">${countries.sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${esc(x.iso3)}" ${x.iso3 === c.iso3 ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></form>`;
           const pr = rates.find((r) => r.cc === c.iso2);
-          html += `<div class="cards">${ECST_COLS.map(([k, l]) => { const x = V[k][c.iso3]; return `<div class="card"><span>${l}</span><b>${x ? (k === 'size' || k === 'pc' ? fmtBig(x.v, false) : fmtNum(x.v, 1)) : '—'}</b><i>${x ? x.y : ''}</i></div>`; }).join('')}
+          html += `<div class="cards">${ECST_COLS.map(([k, l]) => { const x = V[k][c.iso3]; return `<div class="card"><span>${l}</span><b>${x ? (k === 'size' || k === 'pc' ? fmtBig(x.v, false) : fmtNum(x.v, 1)) : '—'}</b><i>${x ? esc(x.y) : ''}</i></div>`; }).join('')}
             ${pr ? `<div class="card"><span>Policy rate %</span><b>${fmtNum(pr.rate, 2)}</b><i>${esc(pr.date)} (BIS)</i></div>` : ''}</div>`;
           if (imf && imf.indicators) {
             const yrs = imf.years.filter((y) => y >= new Date().getUTCFullYear() - 1);
@@ -345,7 +353,7 @@
         html += table(t, [{ k: 'label', label: 'Series', f: (r) => `<a data-series="${r.id}">${esc(r.label)}</a>` }, { k: 'last', label: 'Latest', right: true, f: (r) => fmtNum(r.last, 2) + ' ' + esc(r.unit) },
           { k: 'prev', label: 'Previous', right: true, f: (r) => fmtNum(r.prev, 2) }, { k: 'date', label: 'Period' }, { k: 'spark', label: '', f: (r) => U.spark(r.obs.slice(-36).map((x) => x[1])), csv: () => '' }, { k: 'src', label: 'Source', f: (r) => `<span class="muted">${esc(r.src)}</span>` }], rows);
         const pick = rows.find((r) => r.id === (st.series || 'CUSR0000SA0_PC1')) || rows[0];
-        if (pick) { html += `<h4>${esc(pick.label)}</h4><canvas id="u${t.id}" class="chart"></canvas>`; t.body.innerHTML = html + note(`Updated ${esc(m.updated)} from the BLS public API and FRED (St. Louis Fed).${m.series.some((x) => x.stale) ? ' Some FRED series are from an earlier run, because FRED sometimes refuses GitHub’s servers.' : ''}`); drawLater(t, 'u' + t.id, (c) => lineChart(c, [{ pts: pick.obs.map(([d, v]) => [Date.parse(d) / 1000, v]), label: pick.label }], { area: true, yFmt: (v) => fmtNum(v, 2) })); return; }
+        if (pick) { html += `<h4>${esc(pick.label)}</h4><canvas id="u${t.id}" class="chart"></canvas>`; t.body.innerHTML = html + note(`Updated ${esc(m.updated)} from the BLS public API and FRED (St. Louis Fed).${m.series.some((x) => x.stale) ? ` Kept from an earlier run: ${m.series.filter((x) => x.stale).map((x) => esc(x.label)).join('; ')} (the source refused GitHub’s servers this time).` : ''}`); drawLater(t, 'u' + t.id, (c) => lineChart(c, [{ pts: pick.obs.map(([d, v]) => [Date.parse(d) / 1000, v]), label: pick.label }], { area: true, yFmt: (v) => fmtNum(v, 2) })); return; }
       } else if (mode === 'eu') {
         const rows = await S.euInflation();
         html += bars(rows.map((r) => ({ label: r.name, v: r.v, cls: r.v > 3 ? 'down' : '' })), (v) => fmtNum(v, 1) + '%') + note(`Annual HICP inflation, ${esc(rows[0] ? rows[0].period : '')} (Eurostat).`);
@@ -402,7 +410,7 @@
 
   // ---------- EQS: market screener ----------
   const EQS_FIELDS = [['price', 'Last price'], ['chg', '24h change'], ['vol', '24h volume ($)'], ['oi', 'Open interest ($)'], ['funding', 'Funding rate, yearly']];
-  const EQS_KINDS = [['stock', 'Stocks'], ['etf', 'ETFs'], ['index', 'Indices'], ['commodity', 'Commodities'], ['fx', 'FX'], ['preipo', 'Pre-IPO'], ['crypto', 'Crypto'], ['all', 'All']];
+  const EQS_KINDS = [['stock', 'Stocks'], ['etf', 'ETFs'], ['index', 'Indices'], ['commodity', 'Commodities'], ['fx', 'FX'], ['preipo', 'IPO / pre-IPO'], ['crypto', 'Crypto'], ['all', 'All']];
   P.EQS = {
     title: 'Market screener', src: ['hl', 'kraken'], every: 60000, w: 12, h: 2,
     async render(t) {
@@ -416,8 +424,8 @@
       const pctf = (v) => (fin(v) ? (v * 100).toFixed(2) + '%' : '—');
       t.body.innerHTML = tabs(t, EQS_KINDS, 'kind') + `<form class="inline" data-form="eqs"><input name="expr" value="${esc(expr)}" spellcheck="false"><button>Screen</button><span class="muted small">${shown.length} of ${rows.length} markets. Fields: ${EQS_FIELDS.map((f) => f[0]).join(', ')}. Use and, or, brackets, and % (2% = 0.02). Example: <code>chg > 3% and vol > 5e6</code></span></form>${err ? `<div class="err pad">${esc(err)}</div>` : ''}` +
         table(t, [{ k: 't', label: 'Symbol', f: (r) => `<b>${esc(r.t)}</b>` }, { k: 'name', label: 'Name', f: (r) => `<span class="muted">${esc(r.name)}</span>` }, { k: 'kind', label: 'Type', f: (r) => `<span class="muted">${esc(r.kind)}</span>` },
-          { k: 'price', label: 'Last', right: true, f: (r) => money(r.price) }, { k: 'chg', label: '24h', right: true, f: (r) => pctf(r.chg), cls: (r) => cls(r.chg) }, { k: 'vol', label: '24h volume', right: true, f: (r) => fmtBig(r.vol) },
-          { k: 'oi', label: 'Open interest', right: true, f: (r) => fmtBig(r.oi) }, { k: 'funding', label: 'Funding / yr', right: true, f: (r) => pctf(r.funding), cls: (r) => cls(-r.funding) }, { k: 'src', label: 'Market', f: (r) => `<span class="muted">${esc(r.src)}</span>` }], shown, { sort: { k: 'vol', dir: -1 }, limit: 400 }) +
+          { k: 'price', label: 'Last', right: true, f: (r) => px(r, r.price) }, { k: 'chg', label: 'Change', right: true, f: (r) => pctf(r.chg), cls: (r) => cls(r.chg), csvLabel: 'Change %', csv: (r) => r.chg * 100 }, { k: 'vol', label: '24h volume', right: true, f: (r) => fmtBig(r.vol) },
+          { k: 'oi', label: 'Open interest', right: true, f: (r) => fmtBig(r.oi) }, { k: 'funding', label: 'Funding / yr', right: true, f: (r) => pctf(r.funding), cls: (r) => cls(-r.funding), csvLabel: 'Funding per year %', csv: (r) => r.funding * 100 }, { k: 'src', label: 'Market', f: (r) => `<span class="muted">${esc(r.src)}</span>` }], shown, { sort: { k: 'vol', dir: -1 }, limit: 400 }) +
         note('Screens every market with a free live price: Hyperliquid perps (stocks, indices, commodities, FX, pre-IPO, crypto) and Kraken xStocks. Open interest and funding exist only for perps. Company fundamentals aren’t included: the SEC’s XBRL data can’t be read by a browser or by GitHub’s servers.') + tracking;
     },
   };
@@ -461,11 +469,11 @@
     },
   };
   P.ECDR = {
-    title: 'Pre-IPO markets', src: ['hl'], every: 60000, w: 6,
+    title: 'IPO and pre-IPO markets', src: ['hl'], every: 60000, w: 6,
     async render(t) {
       const u = await uni(), pre = u.xyz.filter((r) => r.kind === 'preipo').map((r) => ({ ...r, go: `${r.sym} GP` }));
-      t.body.innerHTML = (pre.length ? table(t, quoteCols([{ k: 'vol', label: '24h vol', right: true, f: (r) => fmtBig(r.vol) }, { k: 'oi', label: 'Open interest', right: true, f: (r) => fmtBig(r.oi) }]), pre, { sort: { k: 'vol', dir: -1 } }) : '<div class="pad">No pre-IPO markets loaded.</div>') +
-        note('Prices for private companies such as OpenAI, Anthropic and SpaceX, from Hyperliquid trade[XYZ] perps. They are traders’ bets on a future valuation, not share prices, and they can move far from any eventual IPO price.');
+      t.body.innerHTML = (pre.length ? table(t, quoteCols([{ k: 'vol', label: '24h vol', right: true, f: (r) => fmtBig(r.vol) }, { k: 'oi', label: 'Open interest', right: true, f: (r) => fmtBig(r.oi) }]), pre, { sort: { k: 'vol', dir: -1 } }) : '<div class="pad">No IPO or pre-IPO markets loaded.</div>') +
+        note('Per-share prices from Hyperliquid trade[XYZ] perps for companies around their IPO. Before a listing, a contract is traders’ bet on the future share price and can move far from the IPO price; after the listing it follows the listed shares. Recent IPOs such as Anthropic (ANT) and SpaceX (SPCX) are under Stocks.');
     },
   };
 
@@ -493,12 +501,12 @@
       let dvol = []; if (base === 'BTC' || base === 'ETH') { try { dvol = await S.deribitDvol(base); } catch (_) { /* optional */ } }
       const atm = near.reduce((b, r) => (!b || Math.abs(r.k - und) < Math.abs(b.k - und) ? r : b), null);
       t.body.innerHTML = `<div class="tools">${['BTC', 'ETH', 'SOL', 'XRP'].map((b) => `<button data-go="${b} OMON" class="${b === base ? 'on' : ''}">${b}</button>`).join('')}<span class="sp"></span>${exps.slice(0, 14).map((e) => `<button data-tab="${e}" data-key="exp" class="${e === exp ? 'on' : ''}">${e}</button>`).join('')}</div>
-        <div class="pad small">${base} forward for ${esc(exp)}: <b>${money(und)}</b> · ${fmtNum(T * 365, 1)} days · ATM IV <b>${atm ? fmtNum(atm.cIv, 1) : '—'}%</b>${dvol.length ? ` · DVOL ${fmtNum(dvol[dvol.length - 1][1], 1)}` : ''}</div>
+        <div class="pad small">${base} forward for ${esc(exp)}: <b>${usdText(und)}</b> · ${fmtNum(T * 365, 1)} days · ATM IV <b>${atm ? fmtNum(atm.cIv, 1) : '—'}%</b>${dvol.length ? ` · DVOL ${fmtNum(dvol[dvol.length - 1][1], 1)}` : ''}</div>
         <div class="split"><div>${table(t, [{ k: 'cOi', label: 'Call OI', right: true, f: (r) => fmtNum(r.cOi, 1) }, { k: 'cD', label: 'Δ', right: true, f: (r) => fmtNum(r.cD, 2) }, { k: 'cIv', label: 'IV %', right: true, f: (r) => fmtNum(r.cIv, 1) },
-          { k: 'cBid', label: 'Bid', right: true, f: (r) => money(r.cBid) }, { k: 'cAsk', label: 'Ask', right: true, f: (r) => money(r.cAsk) }, { k: 'k', label: 'Strike', right: true, f: (r) => `<b class="${Math.abs(r.k - und) / und < 0.02 ? 'hl' : ''}">${fmtNum(r.k, r.k < 10 ? 2 : 0)}</b>` },
-          { k: 'pBid', label: 'Bid', right: true, f: (r) => money(r.pBid) }, { k: 'pAsk', label: 'Ask', right: true, f: (r) => money(r.pAsk) }, { k: 'pIv', label: 'IV %', right: true, f: (r) => fmtNum(r.pIv, 1) }, { k: 'pD', label: 'Δ', right: true, f: (r) => fmtNum(r.pD, 2) }, { k: 'pOi', label: 'Put OI', right: true, f: (r) => fmtNum(r.pOi, 1) }], near, { sort: { k: 'k', dir: 1 } })}</div>
+          { k: 'cBid', label: 'Bid', right: true, f: (r) => usdText(r.cBid) }, { k: 'cAsk', label: 'Ask', right: true, f: (r) => usdText(r.cAsk) }, { k: 'k', label: 'Strike', right: true, f: (r) => `<b class="${Math.abs(r.k - und) / und < 0.02 ? 'hl' : ''}">${fmtNum(r.k, r.k < 10 ? 2 : 0)}</b>` },
+          { k: 'pBid', label: 'Bid', right: true, f: (r) => usdText(r.pBid) }, { k: 'pAsk', label: 'Ask', right: true, f: (r) => usdText(r.pAsk) }, { k: 'pIv', label: 'IV %', right: true, f: (r) => fmtNum(r.pIv, 1) }, { k: 'pD', label: 'Δ', right: true, f: (r) => fmtNum(r.pD, 2) }, { k: 'pOi', label: 'Put OI', right: true, f: (r) => fmtNum(r.pOi, 1) }], near, { sort: { k: 'k', dir: 1 } })}</div>
         <div><h4>Volatility smile</h4><canvas id="sm${t.id}" class="chart"></canvas>${dvol.length ? `<h4>${base} DVOL, 30 days</h4><canvas id="dv${t.id}" class="chart small-chart"></canvas>` : ''}</div></div>` +
-        note('Deltas are Black-Scholes values from each option’s mark IV (Terminal Zero’s own calculation). Stock options aren’t available free without a key, so this covers crypto options from Deribit.');
+        note('Prices and strikes in US dollars. Deltas are Black-Scholes values from each option’s mark IV (Terminal Zero’s own calculation). Stock options aren’t available free without a key, so this covers crypto options from Deribit.');
       drawLater(t, 'sm' + t.id, (c) => lineChart(c, [{ pts: near.filter((r) => r.cIv > 0).map((r) => [r.k, r.cIv]), label: 'Calls', dots: true }, { pts: near.filter((r) => r.pIv > 0).map((r) => [r.k, r.pIv]), label: 'Puts', color: '#38bdf8', dots: true }], { xType: 'num', yFmt: (v) => v.toFixed(0) + '%' }));
       if (dvol.length) drawLater(t, 'dv' + t.id, (c) => lineChart(c, [{ pts: dvol, label: 'DVOL' }], { yFmt: (v) => v.toFixed(0), area: true }));
     },
@@ -516,7 +524,7 @@
         html += `<div class="cards">${G ? `<div class="card"><span>Total market cap</span><b>${fmtBig(G.total_market_cap.usd)}</b><i class="${cls(G.market_cap_change_percentage_24h_usd)}">${fmtPct(G.market_cap_change_percentage_24h_usd)} 24h</i></div>
           <div class="card"><span>24h volume</span><b>${fmtBig(G.total_volume.usd)}</b></div><div class="card"><span>BTC dominance</span><b>${fmtNum(G.market_cap_percentage.btc, 1)}%</b></div><div class="card"><span>ETH dominance</span><b>${fmtNum(G.market_cap_percentage.eth, 1)}%</b></div>` : ''}
           ${F ? `<div class="card"><span>Fear &amp; Greed</span><b>${esc(F[0].value)}</b><i>${esc(F[0].value_classification)}</i></div>` : ''}
-          ${M ? `<div class="card"><span>Bitcoin fees (sat/vB)</span><b>${M.fees.fastestFee} / ${M.fees.hourFee}</b><i>fast / 1 hour</i></div><div class="card"><span>Hashrate</span><b>${fmtNum(M.hashrate / 1e18, 0)} EH/s</b></div><div class="card"><span>Block height</span><b>${fmtNum(M.height, 0)}</b></div>` : ''}</div>`;
+          ${M ? `<div class="card"><span>Bitcoin fees (sat/vB)</span><b>${fmtNum(+M.fees.fastestFee, 0)} / ${fmtNum(+M.fees.hourFee, 0)}</b><i>fast / 1 hour</i></div><div class="card"><span>Hashrate</span><b>${fmtNum(M.hashrate / 1e18, 0)} EH/s</b></div><div class="card"><span>Block height</span><b>${fmtNum(M.height, 0)}</b></div>` : ''}</div>`;
         if (F) html += `<canvas id="fg${t.id}" class="chart small-chart"></canvas>`;
         t.body.innerHTML = html + (G ? note('Market data by CoinGecko.') : '');
         if (F) drawLater(t, 'fg' + t.id, (c) => lineChart(c, [{ pts: F.map((x) => [+x.timestamp, +x.value]).reverse(), label: 'Fear & Greed (0 fear – 100 greed)' }], { yFmt: (v) => v.toFixed(0), area: true }));
@@ -539,7 +547,7 @@
         html += table(t, [{ k: 'sym', label: 'Coin', f: (r) => `<b>${esc(r.sym)}</b>` }, { k: 'last', label: 'Price', right: true, f: (r) => money(r.last) },
           { k: 'hl', label: 'Hyperliquid /h', right: true, f: (r) => fr(r.hl), cls: (r) => cls(r.hl) }, { k: 'by', label: 'Bybit /h', right: true, f: (r) => fr(r.by), cls: (r) => cls(r.by) }, { k: 'bn', label: 'Binance /h', right: true, f: (r) => fr(r.bn), cls: (r) => cls(r.bn) },
           { k: 'oi', label: 'HL open interest', right: true, f: (r) => fmtBig(r.oi) }, { k: 'byOi', label: 'Bybit OI', right: true, f: (r) => fmtBig(r.byOi) }], rows, { sort: { k: 'oi', dir: -1 }, limit: 80 }) +
-          note('Funding per hour (Bybit and Binance charge every 8 hours; shown divided by 8). Positive: longs pay shorts.') + geo('bnfut');
+          note('Funding per hour. Bybit and Binance charge it every 1 to 8 hours depending on the contract; each rate is divided by its own interval. Positive: longs pay shorts.') + geo('bnfut');
       } else if (mode === 'venues') {
         const coins = [['BTC', 'BTCUSDT', 'BTC-USD', 'XBTUSD'], ['ETH', 'ETHUSDT', 'ETH-USD', 'ETHUSD'], ['SOL', 'SOLUSDT', 'SOL-USD', 'SOLUSD'], ['XRP', 'XRPUSDT', 'XRP-USD', 'XRPUSD']];
         const [bn, hl, by] = await Promise.allSettled([S.binanceTickers(coins.map((c) => c[1])), S.hlCore(), S.bybitLinear()]);
@@ -555,8 +563,8 @@
         const [ch, stb, dx] = await Promise.allSettled([S.llamaChains(), S.llamaStables(), S.llamaDexs()]);
         const tot = (ch.value || []).reduce((s, c) => s + c.tvl, 0);
         html += `<div class="cards"><div class="card"><span>DeFi TVL (all chains)</span><b>${fmtBig(tot)}</b></div>${dx.value ? `<div class="card"><span>DEX volume 24h</span><b>${fmtBig(dx.value.total24h)}</b><i class="${cls(dx.value.change_1d)}">${fmtPct(dx.value.change_1d)}</i></div>` : ''}
-          ${stb.value ? `<div class="card"><span>Stablecoins</span><b>${fmtBig(stb.value.reduce((s, x) => s + (x.cap || 0), 0))}</b></div>` : ''}</div><div class="split"><div><h4>TVL by chain</h4>${bars((ch.value || []).slice(0, 15).map((c) => ({ label: c.name, v: c.tvl })), (v) => fmtBig(v))}</div>
-          <div><h4>Largest stablecoins (7-day change)</h4>${table(t, [{ k: 'sym', label: 'Coin', f: (r) => `<b>${esc(r.sym)}</b>` }, { k: 'cap', label: 'Supply', right: true, f: (r) => fmtBig(r.cap) }, { k: 'chg', label: '7d', right: true, f: (r) => fmtPct(r.prev > 0 ? (r.cap / r.prev - 1) * 100 : NaN), v: (r) => (r.prev > 0 ? r.cap / r.prev - 1 : NaN) }], (stb.value || []).slice(0, 12))}</div></div>` + note('DeFi data by DefiLlama.');
+          ${stb.value ? `<div class="card"><span>Dollar stablecoins</span><b>${fmtBig(stb.value.reduce((s, x) => s + (x.cap || 0), 0))}</b></div>` : ''}</div><div class="split"><div><h4>TVL by chain</h4>${bars((ch.value || []).slice(0, 15).map((c) => ({ label: c.name, v: c.tvl })), (v) => fmtBig(v))}</div>
+          <div><h4>Largest dollar stablecoins (7-day change)</h4>${table(t, [{ k: 'sym', label: 'Coin', f: (r) => `<b>${esc(r.sym)}</b>` }, { k: 'cap', label: 'Supply', right: true, f: (r) => fmtBig(r.cap) }, { k: 'chg', label: '7d %', right: true, f: (r) => fmtPct(r.prev > 0 ? (r.cap / r.prev - 1) * 100 : NaN), v: (r) => (r.prev > 0 ? (r.cap / r.prev - 1) * 100 : NaN) }], (stb.value || []).slice(0, 12))}</div></div>` + note('DeFi data by DefiLlama.');
       }
       t.body.innerHTML = html;
     },
@@ -570,7 +578,7 @@
       const mode = tab(t, [['mkts', 'Markets'], ['cb', 'Central banks & regulators'], ['world', 'World (GDELT)'], ['rules', 'US rules']]);
       let rows = [], extra = '';
       if (mode === 'mkts') { const all = await Promise.allSettled(HN_Q.map((q) => S.hn(q, 2))); const seen = new Set(); for (const r of all) for (const x of r.value || []) if (!seen.has(x.url)) { seen.add(x.url); rows.push(x); } }
-      else if (mode === 'cb') { const j = await S.snap('press.json', 900000); rows = j.rows; extra = note(`Press releases from the Fed, ECB, Bank of England, RBI, SEC, CFTC, IMF, BIS and US Treasury, updated ${esc(j.updated)}.`); }
+      else if (mode === 'cb') { const j = await S.snap('press.json', 900000); rows = j.rows; extra = note(`Press release headlines from ${esc((j.sources || []).join(', ') || 'central banks and regulators')}, updated ${esc(j.updated)}.`); }
       else if (mode === 'world') { rows = await S.gdelt('(economy OR markets OR inflation OR "central bank" OR stocks)').catch(() => []); extra = geo('gdelt'); }
       else rows = await S.fedRegister();
       rows.sort((a, b) => b.at - a.at);
@@ -587,17 +595,18 @@
       const st = t.state, list = (st.list || (t.sym ? [t.sym].concat(U.STATE.compare.filter((x) => x !== t.sym)).slice(0, 5) : U.STATE.compare)).slice(0, 8), days = st.days || 365;
       const got = await Promise.all(list.map(async (s) => { const r = S.resolve(s); if (!r) return { s, err: 'not available' }; try { return { s, r, d: (await S.daily(r)).filter((p) => p[0] >= Date.now() / 1000 - days * 86400) }; } catch (e) { return { s, err: e.message }; } }));
       const ok = got.filter((g) => g.d && g.d.length > 5);
-      const stats = await Promise.all(ok.map((g) => B().stats(g.d, g.r.kind === 'crypto' ? 365 : 252)));
+      // Tracking markets trade every day of the week, so returns are annualized over 365 days.
+      const stats = await Promise.all(ok.map((g) => B().stats(g.d, 365)));
       const betas = await Promise.all(ok.map((g) => B().beta(g.d, ok[0].d)));
       const matrix = await B().corr(ok.map((g) => g.d));
-      const rows = ok.map((g, i) => ({ sym: g.s, ...stats[i], beta: betas[i].beta }));
+      const rows = ok.map((g, i) => ({ sym: g.s, ...stats[i], beta: betas[i].beta, since: fmtDate(g.d[0][0]), n: g.d.length }));
       t.body.innerHTML = `<form class="inline" data-form="comp"><input name="list" value="${esc(list.join(' '))}" spellcheck="false"><select name="days">${[[90, '3 months'], [180, '6 months'], [365, '1 year'], [730, '2 years']].map(([d, l]) => `<option value="${d}" ${d === days ? 'selected' : ''}>${l}</option>`).join('')}</select><button>Compare</button></form>
         <canvas id="cp${t.id}" class="chart"></canvas>` +
-        table(t, [{ k: 'sym', label: 'Symbol', f: (r) => `<b>${esc(r.sym)}</b>` }, { k: 'totalReturn', label: 'Return', right: true, f: (r) => fmtPct(r.totalReturn * 100), cls: (r) => cls(r.totalReturn) }, { k: 'annVol', label: 'Volatility (yr)', right: true, f: (r) => fmtNum(r.annVol * 100, 1) + '%' },
-          { k: 'sharpe', label: 'Sharpe', right: true, f: (r) => fmtNum(r.sharpe, 2) }, { k: 'maxDrawdown', label: 'Max drawdown', right: true, f: (r) => fmtNum(r.maxDrawdown * 100, 1) + '%', cls: () => 'down' }, { k: 'var95', label: '1-day VaR 95%', right: true, f: (r) => fmtNum(r.var95 * 100, 2) + '%' },
+        table(t, [{ k: 'sym', label: 'Symbol', f: (r) => `<b>${esc(r.sym)}</b>` }, { k: 'since', label: 'Since', f: (r) => `<span class="muted">${esc(r.since)}</span>` }, { k: 'totalReturn', label: 'Return %', right: true, f: (r) => fmtPct(r.totalReturn * 100), cls: (r) => cls(r.totalReturn), csv: (r) => r.totalReturn * 100 }, { k: 'annVol', label: 'Volatility (yr) %', right: true, f: (r) => fmtNum(r.annVol * 100, 1) + '%', csv: (r) => r.annVol * 100 },
+          { k: 'sharpe', label: 'Sharpe', right: true, f: (r) => fmtNum(r.sharpe, 2) }, { k: 'maxDrawdown', label: 'Max drawdown %', right: true, f: (r) => fmtNum(r.maxDrawdown * 100, 1) + '%', cls: () => 'down', csv: (r) => r.maxDrawdown * 100 }, { k: 'var95', label: '1-day VaR 95 %', right: true, f: (r) => fmtNum(r.var95 * 100, 2) + '%', csv: (r) => r.var95 * 100 },
           { k: 'beta', label: `Beta vs ${esc(ok[0] ? ok[0].s : '')}`, right: true, f: (r) => fmtNum(r.beta, 2) }], rows) +
         `<h4>Correlation of daily returns</h4><div class="tbl-wrap"><table class="tbl corr"><thead><tr><th></th>${ok.map((g) => `<th class="r">${esc(g.s)}</th>`).join('')}</tr></thead><tbody>${ok.map((g, i) => `<tr><td><b>${esc(g.s)}</b></td>${matrix[i].map((v) => `<td class="r" style="background:${fin(v) ? (v >= 0 ? `rgba(34,197,94,${Math.abs(v) * 0.5})` : `rgba(239,68,68,${Math.abs(v) * 0.5})`) : ''}">${fmtNum(v, 2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` +
-        got.filter((g) => g.err).map((g) => note(`${esc(g.s)}: ${esc(g.err)}`)).join('') + note('Calculated by Terminal Zero from daily closes on days both markets have a price. Past results don’t predict future ones.');
+        got.filter((g) => g.err).map((g) => note(`${esc(g.s)}: ${esc(g.err)}`)).join('') + note('Calculated by Terminal Zero from daily closes; a market with less history starts later (see Since). Volatility and Sharpe are annualized over 365 days, because these markets trade every day. Past results don’t predict future ones.');
       drawLater(t, 'cp' + t.id, (c) => lineChart(c, ok.map((g) => ({ pts: Z.rebase(g.d), label: g.s })), { yFmt: (v) => v.toFixed(0) }));
     },
   };
@@ -607,15 +616,18 @@
     title: 'Portfolio (paper)', src: ['hl', 'kraken', 'binance'], every: 15000, w: 6,
     async render(t) {
       await uni();
-      const tx = U.STATE.txns, syms = [...new Set(tx.map((x) => x.sym))], prices = {};
+      // Only dollar-priced markets: index points and exchange rates can't be added up as money.
+      const tx = U.STATE.txns.filter((x) => U.unitOf(x.sym) === 'usd'), skipped = [...new Set(U.STATE.txns.filter((x) => U.unitOf(x.sym) !== 'usd').map((x) => x.sym))];
+      const syms = [...new Set(tx.map((x) => x.sym))], prices = {};
       for (const s of syms) prices[s] = S.lastPrice(s);
       let p, err = '';
       try { p = await B().portfolio(tx, prices); } catch (e) { err = e.message; p = { rows: [], value: 0, cost: 0, pnl: 0, realized: 0, pnlPct: 0 }; }
-      t.body.innerHTML = `<form class="inline" data-form="txn"><select name="side"><option>BUY</option><option>SELL</option></select><input name="sym" placeholder="Symbol" size="8" required><input name="qty" type="number" step="any" placeholder="Qty" required><input name="price" type="number" step="any" placeholder="Price (blank = now)"><button>Add</button></form>${err ? `<div class="err pad">${esc(err)}</div>` : ''}
+      t.body.innerHTML = `<form class="inline" data-form="txn"><select name="side"><option>BUY</option><option>SELL</option></select><input name="sym" placeholder="Symbol" size="8" required><input name="qty" type="number" step="any" placeholder="Qty" required><input name="price" type="number" step="any" placeholder="Price in ${esc(U.UI.ccy)} (blank = now)"><button>Add</button></form>${err ? `<div class="err pad">${esc(err)}</div>` : ''}
         <div class="cards"><div class="card"><span>Value</span><b>${money(p.value)}</b></div><div class="card"><span>Unrealized P&amp;L</span><b class="${cls(p.pnl)}">${money(p.pnl)}</b><i>${fmtPct(p.pnlPct * 100)}</i></div><div class="card"><span>Realized P&amp;L</span><b class="${cls(p.realized)}">${money(p.realized)}</b></div></div>` +
         table(t, [{ k: 'sym', label: 'Symbol', f: (r) => `<b>${esc(r.sym)}</b>` }, { k: 'qty', label: 'Qty', right: true, f: (r) => fmtNum(r.qty, 4) }, { k: 'avg', label: 'Avg cost', right: true, f: (r) => money(r.avg) }, { k: 'price', label: 'Price', right: true, f: (r) => (r.priced ? money(r.price) : '—') },
-          { k: 'value', label: 'Value', right: true, f: (r) => money(r.value) }, { k: 'pnl', label: 'P&L', right: true, f: (r) => money(r.pnl), cls: (r) => cls(r.pnl) }, { k: 'weight', label: 'Weight', right: true, f: (r) => fmtNum(r.weight * 100, 1) + '%' }], p.rows.map((r) => ({ ...r, go: `${r.sym} GP` })), { empty: 'No holdings yet. Add a buy above (prices are paper, nothing is traded).' }) +
-        (tx.length ? `<details><summary>${tx.length} transactions</summary>${table({ state: {} }, [{ k: 'when', label: 'When' }, { k: 'side', label: 'Side' }, { k: 'sym', label: 'Symbol' }, { k: 'qty', label: 'Qty', right: true }, { k: 'price', label: 'Price', right: true, f: (r) => money(r.price) }, { k: 'x', label: '', f: (r) => `<button class="x" data-deltx="${r.i}">✕</button>` }], tx.map((x, i) => ({ ...x, i })).reverse())}</details>` : '') +
+          { k: 'value', label: 'Value', right: true, f: (r) => money(r.value) }, { k: 'pnl', label: 'P&L', right: true, f: (r) => money(r.pnl), cls: (r) => cls(r.pnl) }, { k: 'weight', label: 'Weight %', right: true, f: (r) => fmtNum(r.weight * 100, 1) + '%', csv: (r) => r.weight * 100 }], p.rows.map((r) => ({ ...r, go: `${r.sym} GP` })), { empty: 'No holdings yet. Add a buy above (prices are paper, nothing is traded).' }) +
+        (U.STATE.txns.length ? `<details><summary>${U.STATE.txns.length} transactions</summary>${table({ state: {} }, [{ k: 'when', label: 'When' }, { k: 'side', label: 'Side' }, { k: 'sym', label: 'Symbol' }, { k: 'qty', label: 'Qty', right: true }, { k: 'price', label: 'Price', right: true, f: (r) => U.px(r.sym, r.price) }, { k: 'x', label: '', f: (r) => `<button class="x" data-deltx="${r.i}">✕</button>` }], U.STATE.txns.map((x, i) => ({ ...x, i })).reverse())}</details>` : '') +
+        (skipped.length ? note(`Left out of the totals: ${skipped.map(esc).join(', ')}. ${skipped.length > 1 ? 'They are' : 'It is'} priced in index points or as an exchange rate, not in dollars. Delete ${skipped.length > 1 ? 'those transactions' : 'that transaction'} below.`) : '') +
         note('A paper portfolio: values use free tracking prices and every calculation runs on this device. Average-cost accounting in exact fixed-point money.');
     },
   };
@@ -627,10 +639,10 @@
     async render(t) {
       await uni();
       const rows = U.STATE.alerts.map((a) => ({ ...a, now: S.lastPrice(a.sym) }));
-      t.body.innerHTML = `<form class="inline" data-form="alert"><input name="sym" placeholder="Symbol" size="8" required><select name="kind">${KINDS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><input name="value" type="number" step="any" placeholder="Level or %" required><button>Add alert</button>
+      t.body.innerHTML = `<form class="inline" data-form="alert"><input name="sym" placeholder="Symbol" size="8" required><select name="kind">${KINDS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><input name="value" type="number" step="any" placeholder="Level or %" title="Price levels for dollar-priced markets are in ${esc(U.UI.ccy)}; index levels in points; FX as rates" required><button>Add alert</button>
         <button type="button" data-a="notify">${typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'Notifications on' : 'Turn on notifications'}</button></form>` +
-        table(t, [{ k: 'sym', label: 'Symbol', f: (r) => `<b>${esc(r.sym)}</b>` }, { k: 'kind', label: 'When', f: (r) => esc((KINDS.find((k) => k[0] === r.kind) || [])[1] || r.kind) }, { k: 'value', label: 'Level', right: true, f: (r) => fmtNum(r.value, 4) },
-          { k: 'now', label: 'Now', right: true, f: (r) => money(r.now) }, { k: 'armed', label: 'State', f: (r) => (r.armed ? '<span class="st open">armed</span>' : `<button data-rearm="${r.id}">Re-arm</button>`) }, { k: 'x', label: '', f: (r) => `<button class="x" data-delalert="${r.id}">✕</button>` }], rows, { empty: 'No alerts. Alerts are checked every 15 seconds while this page is open.' }) +
+        table(t, [{ k: 'sym', label: 'Symbol', f: (r) => `<b>${esc(r.sym)}</b>` }, { k: 'kind', label: 'Condition', f: (r) => esc(U.alertLevel(r)), csv: (r) => U.alertLevel(r) },
+          { k: 'now', label: 'Now', right: true, f: (r) => px(S.resolve(r.sym), r.now) }, { k: 'armed', label: 'State', f: (r) => (r.armed ? '<span class="st open">armed</span>' : `<button data-rearm="${+r.id}">Re-arm</button>`) }, { k: 'x', label: '', f: (r) => `<button class="x" data-delalert="${+r.id}">✕</button>` }], rows, { empty: 'No alerts. Alerts are checked every 15 seconds while this page is open.' }) +
         (U.STATE.fired.length ? `<h4>Fired</h4>` + table({ state: {} }, [{ k: 'at', label: 'When', f: (r) => ago(r.at / 1000) }, { k: 'text', label: 'Alert' }], U.STATE.fired.slice(-20).reverse()) : '') +
         note('Alerts run in this tab (or in the native binary’s tab) while it is open. Nothing is sent anywhere.');
     },
@@ -644,7 +656,7 @@
       const man = await S.snap('manifest.json', 600000).catch(() => null);
       t.csv = { cols: ['dataset', 'csv_url', 'json_url'], rows: DATASETS.map(([k]) => [k, S.SNAP + 'csv/' + k + '.csv', S.SNAP + k + '.json']) };
       t.body.innerHTML = `<p class="pad">Every panel has a <b>CSV</b> button. These datasets also update on their own, so you can pull them straight into Google Sheets with <code>IMPORTDATA</code>, or into Excel with <i>Data → From Web</i>:</p>` +
-        table(t, [{ k: 'k', label: 'Dataset', f: (r) => `<b>${r.k}</b><div class="muted small">${esc(r.d)}</div>` }, { k: 'f', label: 'Google Sheets formula', f: (r) => `<code class="copy" data-copy='=IMPORTDATA("${S.SNAP}csv/${r.k}.csv")'>=IMPORTDATA("${esc(S.SNAP)}csv/${r.k}.csv")</code>` },
+        table(t, [{ k: 'k', label: 'Dataset', f: (r) => `<b>${r.k}</b><div class="muted small">${esc(r.d)}</div>` }, { k: 'f', label: 'Google Sheets formula', f: (r) => `<code class="copy" data-copy='=IMPORTDATA("${esc(S.SNAP)}csv/${r.k}.csv")'>=IMPORTDATA("${esc(S.SNAP)}csv/${r.k}.csv")</code>` },
           { k: 'u', label: 'Updated', f: (r) => esc(r.u) }], DATASETS.map(([k, d]) => ({ k, d, u: man && man.files[k + '.json'] ? man.files[k + '.json'].updated : '' }))) +
         note('Click a formula to copy it. The data is public: from the US Treasury, BLS, FRED, BEA and the central banks named in each file.');
     },
@@ -691,7 +703,7 @@
     async render(t) {
       const man = await S.snap('manifest.json', 600000).catch(() => null);
       const rows = Object.entries(S.SOURCES).map(([id, [name, what, url]]) => ({ id, name, what, url, ...S.status[id], geo: S.GEO[id] || '' }));
-      t.body.innerHTML = (S.IN_INDIA ? note('<b>Visitors in India:</b> Polymarket and Kalshi block Indian visitors, and GDELT and Binance futures often can’t be reached from Indian networks. Those panels show other sources instead; everything else works.') : '') +
+      t.body.innerHTML =
         table(t, [{ k: 'name', label: 'Source', f: (r) => `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener"><b>${esc(r.name)}</b></a>` }, { k: 'what', label: 'Provides', f: (r) => `<span class="muted">${esc(r.what)}</span>` },
           { k: 'state', label: 'Status', f: (r) => `<span class="st ${r.state === 'ok' ? 'open' : r.state === 'error' ? 'holiday' : 'closed'}">${r.state === 'idle' ? 'not used yet' : r.state}</span>` }, { k: 'at', label: 'Last load', f: (r) => (r.at ? ago(r.at / 1000) : '') }, { k: 'error', label: 'Note', f: (r) => esc(r.error ? r.error + (r.geo ? ' — ' + r.geo : '') : '') }], rows) +
         (man ? `<h4>Snapshots</h4>` + table({ state: {} }, [{ k: 'f', label: 'File' }, { k: 'u', label: 'Updated' }, { k: 'n', label: 'Rows', right: true }, { k: 'e', label: 'Note' }], Object.entries(man.files).map(([f, x]) => ({ f, u: x.updated, n: x.rows, e: x.error || '' }))) : '') +
@@ -704,7 +716,7 @@
       t.csv = { cols: ['command', 'what it shows'], rows: Object.entries(Z.FUNCTIONS) };
       t.body.innerHTML = `<div class="pad"><p>Type a command in the bar at the top, like <code>NVDA DES</code>, <code>ECO</code>, <code>BTC OMON</code> or <code>NIFTY GP</code>, then press Enter. Press <kbd>/</kbd> to jump to the bar. Each command opens a panel; drag the size buttons in a panel’s header, and use <b>Share</b> to copy a link to your whole screen.</p></div>` +
         table(t, [{ k: 0, label: 'Command', f: (r) => `<a data-go="${r[0]}"><b>${r[0]}</b></a>` }, { k: 1, label: 'What it shows', f: (r) => esc(r[1]) }, { k: 2, label: 'Needs a symbol', f: (r) => (P[r[0]] && P[r[0]].sym ? 'yes' : '') }], Object.entries(Z.FUNCTIONS)) +
-        `<div class="pad"><p><b>Symbols:</b> US stocks and ETFs (NVDA, AAPL, TSLA, SMH), indices (SP500, XYZ100, NIFTY, JP225, KR200, IBOV, VIX, DXY), commodities (GOLD, SILVER, CL, BRENTOIL, NATGAS, COPPER), FX (EURUSD, USDJPY, GBPUSD), crypto (BTC, ETH, SOL), pre-IPO (OPENAI, ANT, SPCX) and Indian names (RELIANCE, JIO).</p>
+        `<div class="pad"><p><b>Symbols:</b> US stocks and ETFs (NVDA, AAPL, TSLA, SMH), indices in points (SP500, XYZ100, NIFTY, JP225, KR200), commodities (GOLD, SILVER, CL, BRENTOIL, NATGAS, COPPER), FX (EURUSD, USDJPY, GBPUSD), crypto (BTC, ETH, SOL), recent IPOs (ANT for Anthropic, SPCX for SpaceX) and Indian names (RELIANCE, JIO).</p>
         <p>Terminal Zero is free and open source, built by <a href="https://x.com/intent/follow?screen_name=RitOnchain" target="_blank" rel="noopener">@RitOnchain</a>. It is for information and learning, not financial advice. Market data belongs to its sources.</p></div>`;
     },
   };

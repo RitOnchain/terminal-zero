@@ -2,9 +2,10 @@
 // UI development server: `node tools/dev-server.mjs [port]`.
 // It serves the page straight from web/ (no rebuild needed) and answers the same HTTP API
 // as the native Terminal Zero binary, using the browser engine in web/engine.js. Use it to
-// work on the UI without building Rattle; the page shows "NATIVE · RATTLE SERVER" because
+// work on the UI without building Rattle; the page shows "DEV SERVER · NATIVE API" because
 // it speaks the native API, and /api/health says server: "dev".
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +19,10 @@ const page = () => {
   const src = readFileSync(path.join(root, 'web', 'terminal.src.html'), 'utf8');
   const bundle = ['engine.js', 'sources.js', 'ui-core.js', 'ui-panels.js'].map((f) => readFileSync(path.join(root, 'web', f), 'utf8')).join('\n');
   // Function replacements, so "$'" and the like in the scripts are kept as written.
-  return src.replace('<script>/*BUNDLE*/</script>', () => `<script>${bundle}</script>`).replace('/*PFP*/', () => readFileSync(path.join(root, 'tools', 'pfp.css'), 'utf8'));
+  const page = src.replace('<script>/*BUNDLE*/</script>', () => `<script>${bundle}</script>`).replace('/*PFP*/', () => readFileSync(path.join(root, 'tools', 'pfp.css'), 'utf8'));
+  // Same rule as tools/build_html.py: only these inline scripts may run, by hash.
+  const hashes = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join(' ');
+  return page.replace('/*SCRIPT_HASHES*/', () => hashes);
 };
 let state = null;
 const nums = (a) => Array.isArray(a) && a.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));

@@ -101,6 +101,9 @@ test('commands', () => {
   assert.deepEqual(Z.parseCommand('eco'), { fn: 'ECO', sym: null });
   assert.deepEqual(Z.parseCommand('AAPL'), { fn: 'GP', sym: 'AAPL' });
   assert.deepEqual(Z.parseCommand('btc corr'), { fn: 'COMP', sym: 'BTC' });
+  assert.deepEqual(Z.parseCommand('HP DES'), { fn: 'DES', sym: 'HP' });
+  assert.deepEqual(Z.parseCommand('cf gp'), { fn: 'GP', sym: 'CF' });
+  assert.deepEqual(Z.parseCommand('constructor'), { fn: 'GP', sym: 'CONSTRUCTOR' });
   assert.equal(Z.parseCommand('   '), null);
 });
 
@@ -110,6 +113,7 @@ test('screener expressions', () => {
   assert.deepEqual(Z.screen(rows, 'pe >= 40 or (pe < 20 and margin < 0.05)').map((r) => r.t), ['B', 'C']);
   assert.equal(Z.screen(rows, '').length, 4);
   assert.throws(() => Z.screen(rows, 'pe <'), /Expected num/);
+  assert.throws(() => Z.screen(rows, '('.repeat(40) + 'pe < 1' + ')'.repeat(40)), /Too many brackets/);
 });
 
 test('sdmx, csv and treemap', () => {

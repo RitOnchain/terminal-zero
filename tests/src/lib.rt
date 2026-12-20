@@ -142,6 +142,10 @@ fn commands() {
     let c4 = tz_commands::parse("AAPL").unwrap();
     assert!(c4.0 == "GP" && c4.1.unwrap() == "AAPL");
     assert!(tz_commands::parse("btc corr").unwrap().0 == "COMP");
+    let hp = tz_commands::parse("HP DES").unwrap();
+    assert!(hp.0 == "DES" && hp.1 == Some(String::from("HP")));
+    let cf = tz_commands::parse("cf gp").unwrap();
+    assert!(cf.0 == "GP" && cf.1 == Some(String::from("CF")));
     assert!(tz_commands::parse("   ").is_none());
 }
 
@@ -155,6 +159,13 @@ fn screener_expressions() {
     assert!(tz_screener::matches(&e, &a) && !tz_screener::matches(&e, &b) && !tz_screener::matches(&e, &c));
     let e2 = tz_screener::compile("pe >= 40 or (pe < 20 and margin < 0.05)").unwrap();
     assert!(!tz_screener::matches(&e2, &a) && tz_screener::matches(&e2, &b) && tz_screener::matches(&e2, &c));
+    let mut deep = String::new();
+    let mut k: usize = 0;
+    while k < 40 { deep.push('('); k += 1; }
+    deep.push_str("pe < 1");
+    k = 0;
+    while k < 40 { deep.push(')'); k += 1; }
+    assert!(tz_screener::compile(&deep).is_err());
     assert!(tz_screener::matches(&tz_screener::compile("").unwrap(), &a));
     assert!(tz_screener::compile("pe <").is_err());
 }

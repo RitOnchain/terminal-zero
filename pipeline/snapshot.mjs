@@ -25,6 +25,7 @@ const ONLY = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7).
 const UA = 'Terminal Zero/1.0 (https://github.com/RitOnchain/terminal-zero; RitOnchain@users.noreply.github.com)';
 const now = new Date(), iso = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const MAX_BYTES = 40 * 1024 * 1024; // no upstream file we read is anywhere near this
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // ---------- fetching ----------
@@ -40,7 +41,11 @@ async function get(url, { as = 'text', headers = {}, timeout = 30000, retries = 
       const res = await fetch(url, { method, body, headers: { 'User-Agent': UA, 'Accept-Encoding': 'gzip, deflate', ...headers }, signal: ctl.signal, redirect: 'follow' });
       if (res.status === 404) { const e = new Error('HTTP 404'); e.status = 404; throw e; }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return as === 'json' ? await res.json() : await res.text();
+      const len = +res.headers.get('content-length');
+      if (len > MAX_BYTES) throw new Error(`response too large (${len} bytes)`);
+      const text = await res.text();
+      if (text.length > MAX_BYTES) throw new Error('response too large');
+      return as === 'json' ? JSON.parse(text) : text;
     } catch (e) {
       if (e.status === 404 || attempt >= retries) throw new Error(`${url}: ${e.message}`);
       await sleep(1500 * (attempt + 1));
@@ -63,13 +68,16 @@ async function writeJson(name, obj, rows) {
   await writeFile(file(name), JSON.stringify(obj));
   if (rows != null) manifest.files[name] = { updated: obj.updated || iso(), ok: true, rows };
 }
-const csvCell = (v) => { const s = v == null || (typeof v === 'number' && !Number.isFinite(v)) ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+// Text starting with = + - @ (or a tab/return) would run as a formula in a spreadsheet: prefix a quote.
+const csvCell = (v) => { let s = v == null || (typeof v === 'number' && !Number.isFinite(v)) ? '' : String(v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 async function writeCsv(name, header, rows) {
   await mkdir(file('csv'), { recursive: true });
   await writeFile(file(`csv/${name}.csv`), [header.map(csvCell).join(',')].concat(rows.map((r) => r.map(csvCell).join(','))).join('\n') + '\n');
 }
 const num = (v) => { const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/,/g, '')); return Number.isFinite(n) ? n : null; };
 const ymd = (d) => d.toISOString().slice(0, 10);
+// Dates from upstream files must be plain YYYY-MM-DD before they are published.
+const isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
 const decode = (s) => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/\s+/g, ' ').trim();
 
 // ---------- ticker to SEC CIK map ----------
@@ -106,6 +114,7 @@ async function treasury() {
       const c = line.split(','), [m, d, yy] = c[0].replace(/"/g, '').split('/');
       if (!yy) continue;
       const date = `${yy}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+      if (!isDay(date)) continue;
       rows.set(date, [date].concat(TENORS.map(([t]) => { const i = head.indexOf(t); return i >= 0 ? num(c[i]) : null; })));
     }
   }
@@ -118,7 +127,7 @@ async function treasury() {
 // ---------- Treasury auctions ahead ----------
 async function auctions() {
   const j = await getJson('https://www.treasurydirect.gov/TA_WS/securities/upcoming?format=json');
-  const rows = j.map((a) => ({ date: String(a.auctionDate).slice(0, 10), issue: String(a.issueDate).slice(0, 10), type: a.securityType, term: a.securityTerm, cusip: a.cusip, amount: num(a.offeringAmount) })).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const rows = j.map((a) => ({ date: String(a.auctionDate).slice(0, 10), issue: String(a.issueDate).slice(0, 10), type: String(a.securityType || '').slice(0, 40), term: String(a.securityTerm || '').slice(0, 40), cusip: String(a.cusip || '').slice(0, 12), amount: num(a.offeringAmount) })).filter((a) => isDay(a.date)).sort((a, b) => (a.date < b.date ? -1 : 1));
   await writeJson('auctions-upcoming.json', { updated: iso(), source: 'TreasuryDirect', rows }, rows.length);
   return rows;
 }
@@ -237,11 +246,16 @@ const FRED = [
   ['M2SL', 'yoy', 'M2 money supply, year over year', '%', 'Federal Reserve via FRED'],
 ];
 function transform(id, tr, obs) {
-  const lagN = (n) => obs.slice(n).map((x, i) => [x[0], x[1], obs[i][1]]);
+  obs = obs.filter(([d]) => isDay(d));
+  // Compare with the observation dated exactly one period earlier; skip a point when that one is missing
+  // (BLS published no October 2025 CPI, for example), so a gap never turns into a 13-month change.
+  const byDate = new Map(obs), shift = (d, months, days) => { const t = new Date(d + 'T00:00:00Z'); if (months) t.setUTCMonth(t.getUTCMonth() - months); if (days) t.setUTCDate(t.getUTCDate() - days); return t.toISOString().slice(0, 10); };
+  const back = (d, n) => (id === 'ICSA' || id === 'WALCL' ? shift(d, 0, 7 * n) : shift(d, id === 'GDPC1' ? 3 * n : n, 0));
   const per = id === 'GDPC1' ? 4 : id === 'ICSA' || id === 'WALCL' ? 52 : 12;
-  if (tr === 'yoy') obs = lagN(per).map(([d, v, p]) => [d, +((v / p - 1) * 100).toFixed(2)]);
-  else if (tr === 'diff') obs = lagN(1).map(([d, v, p]) => [d, +(v - p).toFixed(1)]);
-  else if (tr === 'qoq') obs = lagN(1).map(([d, v, p]) => [d, +((Math.pow(v / p, 4) - 1) * 100).toFixed(2)]);
+  const vs = (n, f) => obs.map(([d, v]) => { const p = byDate.get(back(d, n)); return p != null && p !== 0 ? [d, f(v, p)] : null; }).filter(Boolean);
+  if (tr === 'yoy') obs = vs(per, (v, p) => +((v / p - 1) * 100).toFixed(2));
+  else if (tr === 'diff') obs = vs(1, (v, p) => +(v - p).toFixed(1));
+  else if (tr === 'qoq') obs = vs(1, (v, p) => +((Math.pow(v / p, 4) - 1) * 100).toFixed(2));
   else if (tr === 'k' || tr === 'bn') obs = obs.map(([d, v]) => [d, +(v / 1000).toFixed(1)]);
   if (id === 'T10Y2Y' || id === 'T10YIE') { const byMonth = new Map(); for (const [d, v] of obs) byMonth.set(d.slice(0, 7), [d.slice(0, 7) + '-01', v]); obs = [...byMonth.values()]; }
   return obs.slice(-130);
@@ -260,7 +274,10 @@ async function usMacro() {
   const old = await readOld('us-macro.json'), oldById = new Map(((old && old.series) || []).map((s) => [s.id, s]));
   const keyOf = ([id, tr]) => (tr === 'yoy' ? id + '_PC1' : id);
   let bls = [];
-  try { bls = await blsSeries(); } catch (e) { log('  BLS API failed', String(e.message).slice(0, 160)); }
+  const blsFresh = old && old.blsAt && Date.now() - Date.parse(old.blsAt) < 11 * 3600000;
+  if (blsFresh) bls = BLS.map((d) => oldById.get(keyOf(d))).filter((x) => x && !x.stale);
+  else { try { bls = await blsSeries(); } catch (e) { log('  BLS API failed', String(e.message).slice(0, 160)); } }
+  const blsAt = blsFresh ? old.blsAt : bls.length ? iso() : (old && old.blsAt) || null;
   // FRED often refuses GitHub-hosted runners: stop at the first refusal and keep the last good values.
   const since = `${now.getUTCFullYear() - 11}-01-01`, fred = [];
   let refused = false;
@@ -276,7 +293,7 @@ async function usMacro() {
   const series = BLS.concat(FRED).map((d) => fresh.get(keyOf(d)) || (oldById.get(keyOf(d)) ? { ...oldById.get(keyOf(d)), stale: true } : null)).filter(Boolean);
   if (!fresh.size) throw new Error('neither BLS nor FRED answered' + (series.length ? ' (kept the last good file)' : ''));
   const stale = series.filter((s) => s.stale).length;
-  await writeJson('us-macro.json', { updated: iso(), source: 'BLS public API and FRED (Federal Reserve Bank of St. Louis); public-domain government series', series }, series.length);
+  await writeJson('us-macro.json', { updated: iso(), blsAt, source: 'BLS public API and FRED (Federal Reserve Bank of St. Louis); public-domain government series', series }, series.length);
   await writeCsv('us-macro', ['series', 'label', 'date', 'value', 'unit', 'source'], series.flatMap((s) => s.obs.map(([d, v]) => [s.id, s.label, d, v, s.unit, s.src])));
   if (refused || fresh.size < BLS.length + FRED.length) throw new Error(`${fresh.size} of ${BLS.length + FRED.length} series refreshed${stale ? `, ${stale} kept from the last run` : ''}; retrying next run`);
 }
