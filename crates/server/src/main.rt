@@ -26,7 +26,13 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-const TERMINAL_HTML: &str = include_str!("assets/terminal.html");
+// The page in parts, since Rattle can't prove a constant over 65,536 bytes yet. tools/build_html.py splits it.
+const TERMINAL_HTML: [&str; 4] = [
+    include_str!("assets/terminal.1.html"),
+    include_str!("assets/terminal.2.html"),
+    include_str!("assets/terminal.3.html"),
+    include_str!("assets/terminal.4.html"),
+];
 /// Most HTTP connections served at once.
 const MAX_CONNECTIONS: usize = 64;
 /// Largest saved state (watchlist, portfolio, alerts, screens).
@@ -172,7 +178,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<Config>, state_lock: Arc<Mutex<
     }
     let path = req.path.as_str();
     if is_get && (path == "/" || path == "/index.html") {
-        return http::write_response(&mut stream, "200 OK", "text/html; charset=utf-8", TERMINAL_HTML);
+        return http::write_response(&mut stream, "200 OK", "text/html; charset=utf-8", &TERMINAL_HTML.concat());
     }
     if is_get && path == "/api/health" {
         return http::write_json(&mut stream, "{\"ok\":true,\"name\":\"terminal-zero\",\"server\":\"native\"}");
@@ -184,7 +190,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<Config>, state_lock: Arc<Mutex<
         return http::write_error(&mut stream, "403 Forbidden", "Cross-site requests are not allowed");
     }
     if is_get && path == "/api/state" {
-        let _guard = state_lock.lock();
+        let _guard = state_lock.lock().unwrap();
         let s = read_state(&cfg.state_path);
         return http::write_json(&mut stream, &format!("{{\"ok\":true,\"state\":{}}}", s));
     }
@@ -195,7 +201,7 @@ fn handle_client(mut stream: TcpStream, cfg: Arc<Config>, state_lock: Arc<Mutex<
         return http::write_error(&mut stream, "404 Not Found", "Not found");
     }
     if path == "/api/state" {
-        let _guard = state_lock.lock();
+        let _guard = state_lock.lock().unwrap();
         return respond(&mut stream, write_state(&cfg.state_path, &req.body).map(|_| String::from("{\"ok\":true}")));
     }
     let body = match tz_json::parse(if req.body.len() == 0 { "{}" } else { req.body.as_str() }) {
@@ -253,7 +259,7 @@ fn main() {
     for conn in listener.incoming() {
         if let Ok(mut stream) = conn {
             let admitted = {
-                let mut c = connections.lock();
+                let mut c = connections.lock().unwrap();
                 if *c >= MAX_CONNECTIONS { false } else { *c += 1; true }
             };
             if !admitted {
@@ -266,7 +272,7 @@ fn main() {
             let ct = Arc::clone(&connections);
             let _ = thread::spawn(move || {
                 handle_client(stream, cf, sl);
-                let mut c = ct.lock();
+                let mut c = ct.lock().unwrap();
                 *c -= 1;
             });
         }

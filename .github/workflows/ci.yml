@@ -25,7 +25,7 @@ jobs:
       - name: Built page matches its sources
         run: |
           python3 tools/build_html.py
-          git diff --exit-code -- crates/server/src/assets/terminal.html docs/index.html
+          git diff --exit-code -- crates/server/src/assets docs/index.html
       - name: Page scripts parse
         run: |
           python3 -c "import re; [open(f'/tmp/page{i}.js', 'w').write(s) for i, s in enumerate(re.findall(r'<script>(.*?)</script>', open('docs/index.html').read(), re.S))]"

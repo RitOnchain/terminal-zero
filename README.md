@@ -238,7 +238,7 @@ docs/            The hosted page; the published site adds data/ from the snapsho
 
 **How Rattle checks it.** Rattle proves every crate free of undefined behaviour, down to the x86-64 executable. The `types` crate is plain Rattle: its functions are `#[total]`, and their `ensures` clauses (for example, that the number of trading periods in a year is never zero, so annualizing never divides by zero) are proved by AnTT on every build. The other crates use Rattle's Rust dialect, where integer overflow and out-of-bounds indexing stop the program instead of corrupting memory, and the proofs cover memory safety. Portfolio money is integers in micro-units, with `i128` for products, so totals never drift.
 
-**The page.** [`web/terminal.src.html`](web/terminal.src.html) is plain HTML, CSS and canvas charts. `python3 tools/build_html.py` inlines the scripts and writes the page to `crates/server/src/assets/terminal.html`, which the binary embeds with `include_str!`, and to `docs/index.html`, the hosted page.
+**The page.** [`web/terminal.src.html`](web/terminal.src.html) is plain HTML, CSS and canvas charts. `python3 tools/build_html.py` inlines the scripts and writes the page to `crates/server/src/assets/terminal.1.html` to `terminal.4.html`, which the binary embeds with `include_str!`, and to `docs/index.html`, the hosted page.
 
 ## Disclaimer
 

@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect x=%222%22 y=%222%22 width=%2260%22 height=%2260%22 rx=%2214%22 fill=%22%230b0d10%22 stroke=%22%232a2f38%22 stroke-width=%222%22/%3E%3Cellipse cx=%2226%22 cy=%2231%22 rx=%2210%22 ry=%2216%22 fill=%22none%22 stroke=%22%23f5a524%22 stroke-width=%225.5%22/%3E%3Cline x1=%2219.5%22 y1=%2242%22 x2=%2232.5%22 y2=%2220%22 stroke=%22%23f5a524%22 stroke-width=%224.5%22 stroke-linecap=%22round%22/%3E%3Crect x=%2241%22 y=%2242%22 width=%2212%22 height=%225.5%22 rx=%221.5%22 fill=%22%23f5a524%22/%3E%3C/svg%3E" />
+<title>Terminal Zero: the free, open-source Bloomberg Terminal alternative</title>
+<meta name="description" content="Stocks, indices, FX, rates, macro, crypto, SEC filings and news from 190+ countries in one terminal. Free, open source, written in Anthropic's Rattle. No signup, no API keys." />
+<meta property="og:title" content="Terminal Zero: a free Bloomberg Terminal alternative" />
+<meta property="og:description" content="30 Bloomberg-style commands, 46 free data sources, zero signup, zero keys. Built by @RitOnchain." />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:creator" content="@RitOnchain" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-a8GsPTxaf5QGxsr9HupFhtLEJsYakGtj81LpCGmxkrE=' 'sha256-CHYMbr3w6YD6El7bon4Iea6k6cQfsB/2n0/GzQBUJ2w='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://upload.wikimedia.org https://coin-images.coingecko.com https://assets.coingecko.com; connect-src 'self' https://api.hyperliquid.xyz https://api.kraken.com https://data-api.binance.vision https://fapi.binance.com https://api.bybit.com https://api.exchange.coinbase.com https://www.deribit.com https://api.coingecko.com https://api.llama.fi https://stablecoins.llama.fi https://mempool.space https://api.alternative.me https://api.gold-api.com https://open.er-api.com https://api.frankfurter.dev https://data-api.ecb.europa.eu https://www.bankofcanada.ca https://data.norges-bank.no https://api.bcb.gov.br https://markets.newyorkfed.org https://api.fiscaldata.treasury.gov https://stats.bis.org https://api.worldbank.org https://sdmx.oecd.org https://ec.europa.eu https://api.manifold.markets https://gamma-api.polymarket.com https://api.elections.kalshi.com https://hn.algolia.com https://api.gdeltproject.org https://www.federalregister.gov https://data.sec.gov https://cdn.finra.org https://en.wikipedia.org https://api.open-meteo.com https://date.nager.at https://ritonchain.github.io; base-uri 'none'; form-action 'none'" />
+<style>
+:root{--bg:#07080a;--panel:#0e1014;--panel2:#13161b;--border:#20242c;--text:#d9dde4;--muted:#7d8590;--amber:#f5a524;--cyan:#38bdf8;--up:#22c55e;--down:#ef4444;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--cyan);text-decoration:none;cursor:pointer}a:hover{text-decoration:underline}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--border);border-radius:5px;padding:3px 8px;cursor:pointer}
+button:hover{border-color:#3a404b}button.on{background:var(--amber);color:#000;border-color:var(--amber)}
+input,select{font:inherit;color:var(--text);background:#0a0c0f;border:1px solid var(--border);border-radius:5px;padding:4px 7px}
+input:focus,select:focus{outline:1px solid var(--amber)}
+code,kbd{font-family:var(--mono);background:#151820;border:1px solid var(--border);border-radius:4px;padding:0 4px;font-size:12px}
+.pfp{display:block;flex:none;width:24px;height:24px;border-radius:50%;background:url(data:image/webp;base64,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) center/cover}
+.pfp-lg{width:44px;height:44px}
+header.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:7px 12px;background:#0b0d10ee;border-bottom:1px solid var(--border);backdrop-filter:blur(6px);flex-wrap:wrap}
+.brand{font:800 15px/1 var(--mono);letter-spacing:1px;color:#fff;white-space:nowrap;display:flex;align-items:center;gap:8px}.brand .logo{width:22px;height:22px;flex:none}.brand i{font-style:normal;color:var(--amber)}
+.cmd{position:relative;flex:1;min-width:220px;max-width:560px}
+.cmd input{width:100%;font:600 14px var(--mono);padding:7px 10px;background:#000;border-color:#2a2f38;text-transform:uppercase}
+.cmd input::placeholder{text-transform:none;font-weight:400;color:#59606b}
+.ac{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--panel2);border:1px solid var(--border);border-radius:6px;display:none;z-index:30;max-height:340px;overflow:auto;box-shadow:0 12px 30px #000c}
+.ac.open{display:block}.ac div{padding:6px 10px;cursor:pointer;font-family:var(--mono);font-size:12px}.ac div.sel,.ac div:hover{background:#1c2028}
+.sp{flex:1}
+.mode{font:700 11px var(--mono);padding:3px 7px;border-radius:4px;border:1px solid var(--border);color:var(--muted);white-space:nowrap}.mode.live{color:var(--up);border-color:#14532d}
+.clock{font:12px var(--mono);color:var(--muted);white-space:nowrap}
+.follow{display:inline-flex;align-items:center;gap:7px;background:#fff;color:#000;border-radius:999px;padding:4px 11px 4px 5px;font-weight:700;white-space:nowrap}.follow:hover{text-decoration:none;opacity:.9}
+.follow svg{width:12px;height:12px;fill:#000}
+.gh svg{width:18px;height:18px;fill:var(--muted)}.gh:hover svg{fill:#fff}
+.strip{display:flex;gap:16px;overflow-x:auto;padding:6px 12px;border-bottom:1px solid var(--border);background:#090a0d;font:12px var(--mono);white-space:nowrap;scrollbar-width:none}
+.strip span{cursor:pointer}.strip b{color:#fff;margin:0 4px}
+.bar2{display:flex;gap:6px;align-items:center;padding:8px 12px;flex-wrap:wrap}
+.bar2 .lab{color:var(--muted);font-size:12px;margin-right:2px}
+#grid{display:grid;grid-template-columns:repeat(12,1fr);gap:10px;padding:10px 12px 60px}
+.tile{background:var(--panel);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;min-width:0;height:360px;overflow:hidden}
+.tile.tall{height:740px}.tile.flash{outline:2px solid var(--amber)}
+.tile.max{position:fixed;inset:8px;z-index:40;height:auto!important;grid-column:auto!important;box-shadow:0 0 0 100vmax #000c}
+.tile>header{display:flex;align-items:center;gap:6px;padding:5px 8px;border-bottom:1px solid var(--border);background:var(--panel2);flex-wrap:nowrap;overflow:hidden}
+.tile>header .fn{font:800 12px var(--mono);color:#000;background:var(--amber);border-radius:3px;padding:1px 6px}
+.tile>header .ttl{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile>header button{padding:1px 6px;font-size:11px;color:var(--muted);background:transparent;border-color:transparent;white-space:nowrap}
+.tile>header button:hover{color:#fff;border-color:var(--border)}
+.tile .body{flex:1;overflow:auto;min-height:0}
+.tile footer.src{font-size:10.5px;color:var(--muted);padding:3px 8px;border-top:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pad{padding:8px 10px}.muted{color:var(--muted)}.small{font-size:11.5px}.err{color:#fca5a5}
+.up{color:var(--up)}.down{color:var(--down)}.hl{color:var(--amber);font-weight:700}
+.note{margin:6px 10px;padding:6px 9px;border-left:2px solid #3a404b;color:var(--muted);font-size:11.5px;background:#0b0d10}
+h4{margin:10px 10px 4px;font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
+h3{margin:4px 0 6px;font-size:16px;color:#fff}
+.tbl-wrap{overflow:auto}
+.tbl{width:100%;border-collapse:collapse;font:12px/1.35 var(--mono)}
+.tbl th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-weight:600;text-align:left;padding:5px 8px;border-bottom:1px solid var(--border);cursor:pointer;white-space:nowrap;z-index:1}
+.tbl td{padding:4px 8px;border-bottom:1px solid #161a20;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}
+.tbl .r{text-align:right}.tbl tr[data-go]{cursor:pointer}.tbl tbody tr:hover{background:#151922}
+.tbl.corr td{text-align:center}
+.tabs,.tools{display:flex;gap:4px;padding:6px 8px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #161a20}
+.tabs button,.tools button{font-size:11.5px;padding:2px 8px}
+.chart{display:block;width:100%;height:230px}.big-chart{height:calc(100% - 96px);min-height:260px}.small-chart{height:150px}
+.tile:not(.tall) .big-chart{height:200px;min-height:0}
+.hover{font:11px var(--mono);padding:2px 10px;min-height:16px}
+.qhead{padding:6px 10px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.big{font:700 18px var(--mono);color:#fff}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;padding:8px 10px}
+.card{background:#0a0c0f;border:1px solid var(--border);border-radius:6px;padding:7px 9px;display:flex;flex-direction:column;gap:2px}
+.card span{color:var(--muted);font-size:11px}.card b{font:700 15px var(--mono);color:#fff}.card i{font-style:normal;font-size:11px;color:var(--muted)}
+.inline{display:flex;gap:6px;padding:7px 8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #161a20}
+.inline input[name=expr],.inline input[name=list]{flex:1;min-width:200px;font-family:var(--mono)}
+.conv{display:flex;gap:6px;padding:10px;flex-wrap:wrap;align-items:center}
+.x{color:var(--muted);border:0;background:none;padding:0 4px}
+.heat{position:relative;height:calc(100% - 64px);min-height:240px;margin:6px 8px}
+.heat .cell{position:absolute;border:1px solid var(--bg);overflow:hidden;padding:3px;font:11px var(--mono);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#fff}
+.heat .cell span{font-size:10px;opacity:.85}
+.bars{padding:4px 10px}.bar-row{display:grid;grid-template-columns:140px 1fr 90px;gap:8px;align-items:center;padding:2px 0;font:12px var(--mono)}
+.bar-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar-t{background:#12151a;height:10px;border-radius:2px;overflow:hidden}.bar-t i{display:block;height:100%;background:var(--amber)}.bar-t i.neg{background:var(--down)}.bar-v{text-align:right}
+.st{font:11px var(--mono);padding:1px 6px;border-radius:3px;background:#1b1f27;color:var(--muted)}.st.open{background:#0f2a18;color:#4ade80}.st.lunch{background:#2a250f;color:#facc15}.st.holiday{background:#2a1212;color:#fca5a5}
+.split{display:grid;grid-template-columns:1.4fr 1fr;gap:4px}
+.des{padding:10px}.des img{float:right;max-width:90px;max-height:90px;margin:0 0 8px 10px;border-radius:6px;background:#fff}
+.des dl{display:grid;grid-template-columns:130px 1fr;gap:3px 10px;font-size:12px;margin:10px 0}.des dt{color:var(--muted)}.des dd{margin:0}
+.links{margin-top:8px}
+.spark{vertical-align:middle}
+details summary{cursor:pointer;padding:6px 10px;color:var(--muted)}
+.copy{cursor:copy}
+#toasts{position:fixed;right:14px;bottom:14px;display:flex;flex-direction:column;gap:8px;z-index:60}
+.toast{background:var(--panel2);border:1px solid var(--border);border-left:3px solid var(--amber);border-radius:6px;padding:8px 12px;max-width:340px;box-shadow:0 10px 30px #000b;display:flex;flex-direction:column}
+.toast span{color:var(--muted);font-size:12px}.toast.err{border-left-color:var(--down)}
+.maker{position:fixed;left:14px;bottom:14px;z-index:50;display:none;align-items:center;gap:12px;background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;box-shadow:0 12px 30px #000b;max-width:calc(100% - 28px)}
+.maker.open{display:flex}.maker b{color:#fff;display:block;font-size:13px}.maker .muted{font-size:11.5px}
+.credit{display:flex;align-items:center;gap:8px;justify-content:center;padding:14px;color:var(--muted);border-top:1px solid var(--border)}
+.credit .pfp{width:20px;height:20px}
+@media (max-width:900px),(pointer:coarse) and (max-height:500px){#grid{grid-template-columns:1fr}.tile,.tile.tall{grid-column:1/-1!important;height:auto;max-height:none}.tile .body{overflow:visible}.tbl-wrap{max-height:60vh}.tile.max .body{overflow:auto}.split{grid-template-columns:1fr}.clock,.gh{display:none}.heat{height:340px}.big-chart{height:300px}.tile>header button[data-a=size],.tile>header button[data-a=tall]{display:none}}
+@media (max-width:600px){header.top{gap:6px 8px;padding:6px 10px}.brand{order:1;font-size:14px}.mode{order:2;font-size:10px;padding:2px 5px}header.top .sp{display:none}
+header.top .follow{order:3;margin-left:auto;padding:3px 10px 3px 4px}.follow .fh{display:none}.cmd{order:4;flex:1 1 calc(100% - 110px);min-width:0;max-width:none}#ccy{order:5;flex:none}
+input,select{font-size:16px}.cmd input{padding:6px 9px}.tile>header .lbl{display:none}.tile>header{gap:4px;padding:4px 6px}
+.maker{left:8px;right:8px;bottom:8px;max-width:none;padding:8px 10px;gap:10px}.maker .muted{display:none}.maker .pfp-lg{width:34px;height:34px;flex:none}.maker>div{min-width:0}
+.bar2{padding:6px 10px}#grid{gap:8px;padding:8px 8px 70px}.strip{padding:6px 10px}}
+@media (max-width:600px){.brand{flex:1 1 0;min-width:0;overflow:hidden}header.top .follow{flex:none}}
+@media (max-width:700px){.mode{display:none}}
+@media (max-width:1100px){.clock{display:none}}
+@media (max-width:900px),(pointer:coarse) and (max-height:500px){.follow .fh{display:none}}
+@media (max-width:300px){.brand .logo{display:none}}
+@media (max-width:900px),(pointer:coarse) and (max-height:500px){.cmd{min-width:150px}}
+@media (pointer:coarse){.tile>header button{min-width:30px;min-height:30px}.bar2 button,.tabs button,.tools button,.inline button,.conv button{min-height:34px}
+input,select,.cmd input{font-size:16px}.big-chart{touch-action:pan-y}#makerX{min-width:36px;min-height:36px;font-size:16px}}
+.tile>header button{flex:none}.tile>header .ttl{flex:1 1 0;min-width:0}.tile{scroll-margin-top:90px}.tile.max{max-height:none!important}
+.inline input,.inline select{min-width:0;max-width:100%}.inline input:not([name=expr]):not([name=list]){flex:1 1 90px}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+#toasts{left:8px;align-items:flex-end}.toast{max-width:min(340px,100%)}.toast span{overflow-wrap:anywhere}
+@media (max-width:400px){.tile>header [data-a=csv],.tile>header [data-a=reload]{display:none}.tbl td .muted{display:inline-block;max-width:110px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;white-space:nowrap}.inline input[name=expr],.inline input[name=list]{min-width:0}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="14" fill="#0b0d10" stroke="#2a2f38" stroke-width="2"/><ellipse cx="26" cy="31" rx="10" ry="16" fill="none" stroke="#f5a524" stroke-width="5.5"/><line x1="19.5" y1="42" x2="32.5" y2="20" stroke="#f5a524" stroke-width="4.5" stroke-linecap="round"/><rect x="41" y="42" width="12" height="5.5" rx="1.5" fill="#f5a524"/></svg>TERMINAL <i>ZERO</i></div>
+  <div class="cmd"><input id="cmd" autocomplete="off" spellcheck="false" placeholder="Type a command: NVDA DES · ECO · BTC OMON · NIFTY GP · HELP  (press / )" aria-label="Command" /><div class="ac" id="ac"></div></div>
+  <select id="ccy" title="Show prices in this currency"></select>
+  <span class="mode" id="mode">CONNECTING</span>
+  <span class="clock" id="clock"></span>
+  <span class="sp"></span>
+  <a class="follow" href="https://x.com/intent/follow?screen_name=RitOnchain" target="_blank" rel="noopener" title="Terminal Zero is built by @RitOnchain. Follow on X for more free tools like this"><i class="pfp"></i>Follow<span class="fh"> @RitOnchain</span> <svg viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></a>
+  <a class="gh" href="https://github.com/RitOnchain/terminal-zero" target="_blank" rel="noopener" title="Source on GitHub"><svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+</header>
+<div class="strip" id="strip"></div>
+<div class="bar2"><span class="lab">Screens:</span><span id="presets"></span><span class="sp"></span><button id="share" title="Copy a link to this exact screen">⇪ Share this screen</button><button id="reset" title="Start over with the default screens">Reset</button></div>
+<main id="grid"></main>
+<a class="credit" href="https://x.com/intent/follow?screen_name=RitOnchain" target="_blank" rel="noopener"><i class="pfp"></i>Terminal Zero is free and open source, built by @RitOnchain. Follow for more tools like this.</a>
+<div class="maker" id="maker"><i class="pfp pfp-lg" role="img" aria-label="RitOnchain"></i><div><b>Terminal Zero is built by @RitOnchain</b><span class="muted">Free and open source, written in Anthropic's Rattle. Follow for more tools like this.</span></div>
+  <a class="follow" href="https://x.com/intent/follow?screen_name=RitOnchain" target="_blank" rel="noopener">Follow <svg viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></a><button class="x" id="makerX" title="Close">✕</button></div>
+<div id="toasts"></div>
+<script>
+/*
+ * Terminal Zero, built by @RitOnchain (https://x.com/RitOnchain).
+ *
+ * The browser engine: a line-for-line JavaScript port of the Rattle crates in crates/
+ * (analytics, time, portfolio, alerts, commands, screener). The hosted page runs it in
+ * your tab; the native binary answers the same calls from Rattle. Both are held to the
+ * same numbers by tests/src/lib.rt and web/engine.test.mjs.
+ */
+(function (root) {
+  'use strict';
+
+  const SCALE = 1000000;
+  const big = BigInt;
+  const toMicro = (v) => Math.round(v * SCALE);
+  const fromMicro = (m) => Number(m) / SCALE;
+
+  // ---------- indicators (same as OpenTick) ----------
+  const P = (t, v) => ({ t, v });
+  function sma(c, p) {
+    const n = c.length, out = [];
+    if (p <= 0 || n < p) return out;
+    let s = 0, i = 0;
+    for (; i < p; i++) s += c[i].c;
+    out.push(P(c[p - 1].t, s / p));
+    for (; i < n; i++) { s += c[i].c - c[i - p].c; out.push(P(c[i].t, s / p)); }
+    return out;
+  }
+  function ema(c, p) {
+    const n = c.length, out = [];
+    if (p <= 0 || n < p) return out;
+    let s = 0, i = 0;
+    for (; i < p; i++) s += c[i].c;
+    const k = 2 / (p + 1);
+    let prev = s / p;
+    out.push(P(c[p - 1].t, prev));
+    for (; i < n; i++) { prev = (c[i].c - prev) * k + prev; out.push(P(c[i].t, prev)); }
+    return out;
+  }
+  const rsiValue = (g, l) => (l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l));
+  function rsi(c, p) {
+    const n = c.length, out = [];
+    if (p <= 0 || n <= p) return out;
+    let gs = 0, ls = 0, i = 1;
+    for (; i <= p; i++) { const d = c[i].c - c[i - 1].c; if (d > 0) gs += d; else ls -= d; }
+    let ag = gs / p, al = ls / p;
+    out.push(P(c[p].t, rsiValue(ag, al)));
+    for (; i < n; i++) {
+      const d = c[i].c - c[i - 1].c;
+      ag = (ag * (p - 1) + (d > 0 ? d : 0)) / p;
+      al = (al * (p - 1) + (d < 0 ? -d : 0)) / p;
+      out.push(P(c[i].t, rsiValue(ag, al)));
+    }
+    return out;
+  }
+  function macd(c, f, s, sig) {
+    const res = { macd: [], signal: [], hist: [] };
+    if (f <= 0 || s <= f || sig <= 0) return res;
+    const fast = ema(c, f), slow = ema(c, s), off = s - f;
+    for (let i = 0; i < slow.length && i + off < fast.length; i++) res.macd.push(P(slow[i].t, fast[i + off].v - slow[i].v));
+    const m = res.macd;
+    if (m.length >= sig) {
+      let sum = 0, j = 0;
+      for (; j < sig; j++) sum += m[j].v;
+      const k = 2 / (sig + 1);
+      let prev = sum / sig;
+      res.signal.push(P(m[sig - 1].t, prev)); res.hist.push(P(m[sig - 1].t, m[sig - 1].v - prev));
+      for (; j < m.length; j++) { prev = (m[j].v - prev) * k + prev; res.signal.push(P(m[j].t, prev)); res.hist.push(P(m[j].t, m[j].v - prev)); }
+    }
+    return res;
+  }
+  function bollinger(c, p, k) {
+    const n = c.length, r = { upper: [], middle: [], lower: [] };
+    if (p <= 0 || n < p) return r;
+    for (let i = p - 1; i < n; i++) {
+      let s = 0;
+      for (let j = 0; j < p; j++) s += c[i - j].c;
+      const mean = s / p;
+      let vs = 0;
+      for (let j = 0; j < p; j++) { const d = c[i - j].c - mean; vs += d * d; }
+      const sd = Math.sqrt(vs / p), t = c[i].t;
+      r.middle.push(P(t, mean)); r.upper.push(P(t, mean + k * sd)); r.lower.push(P(t, mean - k * sd));
+    }
+    return r;
+  }
+
+  // ---------- analytics (crates/analytics) ----------
+  // Sorts a copy ascending (insertion sort, as in the Rattle crate: inputs are a few
+  // thousand values at most).
+  function sorted(xs) {
+    const a = xs.slice();
+    for (let i = 1; i < a.length; i++) { const x = a[i]; let j = i - 1; while (j >= 0 && a[j] > x) { a[j + 1] = a[j]; j--; } a[j + 1] = x; }
+    return a;
+  }
+  // Linear-interpolated quantile of sorted values, q in [0, 1].
+  function quantile(s, q) {
+    const n = s.length;
+    if (n === 0) return NaN;
+    const pos = q * (n - 1), lo = Math.floor(pos), frac = pos - lo;
+    return lo + 1 < n ? s[lo] + (s[lo + 1] - s[lo]) * frac : s[lo];
+  }
+  // Simple returns of consecutive points of a [[t, v]] series.
+  function returns(series) {
+    const out = [];
+    for (let i = 1; i < series.length; i++) { const a = series[i - 1][1], b = series[i][1]; if (a > 0 && b > 0) out.push(b / a - 1); }
+    return out;
+  }
+  // Summary statistics of a price series: ppy is periods per year (252 for stocks, 365 for crypto).
+  function stats(series, ppy) {
+    const r = returns(series), n = r.length;
+    const out = { points: series.length, returns: n, mean: NaN, stdev: NaN, annVol: NaN, annReturn: NaN, totalReturn: NaN, sharpe: NaN, maxDrawdown: NaN, var95: NaN, cvar95: NaN, best: NaN, worst: NaN };
+    if (n < 2) return out;
+    let s = 0; for (const x of r) s += x;
+    const mean = s / n;
+    let v = 0; for (const x of r) v += (x - mean) * (x - mean);
+    const sd = Math.sqrt(v / (n - 1));
+    const first = series[0][1], last = series[series.length - 1][1];
+    let peak = series[0][1], mdd = 0;
+    for (const [, p] of series) { if (p > peak) peak = p; const dd = peak > 0 ? p / peak - 1 : 0; if (dd < mdd) mdd = dd; }
+    const so = sorted(r), q = quantile(so, 0.05);
+    let tail = 0, tn = 0; for (const x of so) { if (x <= q) { tail += x; tn++; } }
+    out.mean = mean; out.stdev = sd; out.annVol = sd * Math.sqrt(ppy);
+    out.totalReturn = first > 0 ? last / first - 1 : NaN;
+    out.annReturn = first > 0 && last > 0 ? Math.pow(last / first, ppy / n) - 1 : NaN;
+    out.sharpe = sd > 0 ? (mean / sd) * Math.sqrt(ppy) : NaN;
+    out.maxDrawdown = mdd; out.var95 = -q; out.cvar95 = tn > 0 ? -(tail / tn) : NaN;
+    out.best = so[n - 1]; out.worst = so[0];
+    return out;
+  }
+  // Keeps the days both series have, by UTC day, in order.
+  function align(a, b) {
+    const m = new Map();
+    for (const [t, v] of b) m.set(Math.floor(t / 86400), v);
+    const xa = [], xb = [];
+    for (const [t, v] of a) { const d = Math.floor(t / 86400); if (m.has(d)) { xa.push([d * 86400, v]); xb.push([d * 86400, m.get(d)]); } }
+    return [xa, xb];
+  }
+  function pearson(x, y) {
+    const n = Math.min(x.length, y.length);
+    if (n < 3) return NaN;
+    let mx = 0, my = 0; for (let i = 0; i < n; i++) { mx += x[i]; my += y[i]; }
+    mx /= n; my /= n;
+    let sxy = 0, sxx = 0, syy = 0;
+    for (let i = 0; i < n; i++) { const dx = x[i] - mx, dy = y[i] - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
+    return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : NaN;
+  }
+  // Beta and correlation of an asset's returns against a benchmark's, on common days.
+  function beta(asset, bench) {
+    const [a, b] = align(asset, bench), ra = returns(a), rb = returns(b), n = Math.min(ra.length, rb.length);
+    if (n < 3) return { beta: NaN, corr: NaN, n };
+    let ma = 0, mb = 0; for (let i = 0; i < n; i++) { ma += ra[i]; mb += rb[i]; }
+    ma /= n; mb /= n;
+    let cov = 0, vb = 0; for (let i = 0; i < n; i++) { cov += (ra[i] - ma) * (rb[i] - mb); vb += (rb[i] - mb) * (rb[i] - mb); }
+    return { beta: vb > 0 ? cov / vb : NaN, corr: pearson(ra, rb), n };
+  }
+  function corrMatrix(list) {
+    const k = list.length, m = [];
+    for (let i = 0; i < k; i++) {
+      m.push([]);
+      for (let j = 0; j < k; j++) {
+        if (i === j) { m[i].push(1); continue; }
+        const [a, b] = align(list[i], list[j]);
+        m[i].push(pearson(returns(a), returns(b)));
+      }
+    }
+    return m;
+  }
+  // Rebases series to 100 at their first common day, for return comparisons.
+  function rebase(series) { const f = series.length ? series[0][1] : 0; return series.map(([t, v]) => [t, f > 0 ? (v / f) * 100 : NaN]); }
+
+  // Normal distribution: erfc by the Chebyshev fit from Numerical Recipes (error < 1.2e-7).
+  function erfc(x) {
+    const z = Math.abs(x), t = 1 / (1 + 0.5 * z);
+    const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+    return x >= 0 ? r : 2 - r;
+  }
+  const normCdf = (x) => 0.5 * erfc(-x / Math.SQRT2);
+  const normPdf = (x) => Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+  // Black-Scholes price and Greeks. t in years, r and v as decimals. Vega and rho are per
+  // 1 percentage point, theta per calendar day.
+  function blackScholes(s, k, t, r, v, call) {
+    const bad = { price: NaN, delta: NaN, gamma: NaN, vega: NaN, theta: NaN, rho: NaN };
+    if (!(s > 0 && k > 0 && t > 0 && v > 0)) return bad;
+    const st = Math.sqrt(t), d1 = (Math.log(s / k) + (r + 0.5 * v * v) * t) / (v * st), d2 = d1 - v * st;
+    const df = Math.exp(-r * t), pdf = normPdf(d1);
+    const price = call ? s * normCdf(d1) - k * df * normCdf(d2) : k * df * normCdf(-d2) - s * normCdf(-d1);
+    const theta = call ? (-(s * pdf * v) / (2 * st) - r * k * df * normCdf(d2)) / 365 : (-(s * pdf * v) / (2 * st) + r * k * df * normCdf(-d2)) / 365;
+    return {
+      price, delta: call ? normCdf(d1) : normCdf(d1) - 1, gamma: pdf / (s * v * st), vega: (s * pdf * st) / 100, theta,
+      rho: call ? (k * t * df * normCdf(d2)) / 100 : (-k * t * df * normCdf(-d2)) / 100,
+    };
+  }
+  // Implied volatility by bisection between 0.01% and 500%; NaN when the price is outside
+  // what any volatility could give.
+  function impliedVol(price, s, k, t, r, call) {
+    if (!(price > 0 && s > 0 && k > 0 && t > 0)) return NaN;
+    let lo = 0.0001, hi = 5;
+    const plo = blackScholes(s, k, t, r, lo, call).price, phi = blackScholes(s, k, t, r, hi, call).price;
+    if (price < plo || price > phi) return NaN;
+    for (let i = 0; i < 100; i++) { const mid = 0.5 * (lo + hi); if (blackScholes(s, k, t, r, mid, call).price < price) lo = mid; else hi = mid; }
+    return 0.5 * (lo + hi);
+  }
+  // Monotone cubic (Fritsch-Carlson) interpolation of a yield curve; xs ascending.
+  function curveAt(xs, ys, at) {
+    const n = xs.length;
+    if (n === 0) return at.map(() => NaN);
+    if (n === 1) return at.map(() => ys[0]);
+    const d = [], m = new Array(n).fill(0);
+    for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+    m[0] = d[0]; m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+    for (let i = 0; i < n - 1; i++) {
+      if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b;
+      if (h > 9) { const tau = 3 / Math.sqrt(h); m[i] = tau * a * d[i]; m[i + 1] = tau * b * d[i]; }
+    }
+    return at.map((x) => {
+      if (x <= xs[0]) return ys[0];
+      if (x >= xs[n - 1]) return ys[n - 1];
+      let i = 0; while (i < n - 2 && x > xs[i + 1]) i++;
+      const h = xs[i + 1] - xs[i], t = (x - xs[i]) / h, t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
+    });
+  }
+  // Price of one unit of `a` in `b`, from rates quoted as units per USD.
+  const crossRate = (perUsd, a, b) => (a === b ? 1 : perUsd[a] > 0 && perUsd[b] > 0 ? perUsd[b] / perUsd[a] : NaN);
+  // Heating and cooling degree days from a daily mean temperature in °F (base 65 °F).
+  const degreeDays = (tf) => ({ hdd: Math.max(0, 65 - tf), cdd: Math.max(0, tf - 65) });
+
+  // ---------- time and market hours (crates/time) ----------
+  function daysFromCivil(y, m, d) {
+    y -= m <= 2 ? 1 : 0;
+    const era = Math.floor(y / 400), yoe = y - era * 400;
+    const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+    const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+    return era * 146097 + doe - 719468;
+  }
+  function civilFromDays(z) {
+    z += 719468;
+    const era = Math.floor(z / 146097), doe = z - era * 146097;
+    const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+    const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100)), mp = Math.floor((5 * doy + 2) / 153);
+    const d = doy - Math.floor((153 * mp + 2) / 5) + 1, m = mp + (mp < 10 ? 3 : -9);
+    return [era * 400 + yoe + (m <= 2 ? 1 : 0), m, d];
+  }
+  const weekday = (days) => (((days + 4) % 7) + 7) % 7; // 0 = Sunday
+  // Day number of the n-th (1-based) given weekday of a month; n = -1 means the last one.
+  function nthWeekday(y, m, wd, n) {
+    if (n > 0) { const first = daysFromCivil(y, m, 1); return first + ((wd - weekday(first) + 7) % 7) + (n - 1) * 7; }
+    const last = daysFromCivil(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 1) - 1;
+    return last - ((weekday(last) - wd + 7) % 7);
+  }
+  // Whether daylight saving is on at utc seconds, for a rule and standard offset in minutes.
+  function dstOn(rule, std, utc) {
+    const y = civilFromDays(Math.floor(utc / 86400))[0];
+    if (rule === 'US') {
+      const s = nthWeekday(y, 3, 0, 2) * 86400 + 7200 - std * 60, e = nthWeekday(y, 11, 0, 1) * 86400 + 7200 - (std + 60) * 60;
+      return utc >= s && utc < e;
+    }
+    if (rule === 'EU') { const s = nthWeekday(y, 3, 0, -1) * 86400 + 3600, e = nthWeekday(y, 10, 0, -1) * 86400 + 3600; return utc >= s && utc < e; }
+    if (rule === 'AU') {
+      const e = nthWeekday(y, 4, 0, 1) * 86400 + 10800 - (std + 60) * 60, s = nthWeekday(y, 10, 0, 1) * 86400 + 7200 - std * 60;
+      return utc < e || utc >= s;
+    }
+    if (rule === 'NZ') {
+      const e = nthWeekday(y, 4, 0, 1) * 86400 + 10800 - (std + 60) * 60, s = nthWeekday(y, 9, 0, -1) * 86400 + 7200 - std * 60;
+      return utc < e || utc >= s;
+    }
+    return false;
+  }
+  const offsetMinutes = (ex, utc) => ex.std + (dstOn(ex.rule, ex.std, utc) ? 60 : 0);
+  // id, name, city, country, DST rule, standard UTC offset (minutes), open, close, lunch
+  // start, lunch end (minutes after local midnight; 0 = no lunch), weekend (two weekdays).
+  const EX = [
+    ['NYSE', 'New York Stock Exchange', 'New York', 'US', 'US', -300, 570, 960, 0, 0, 6, 0],
+    ['NASDAQ', 'Nasdaq', 'New York', 'US', 'US', -300, 570, 960, 0, 0, 6, 0],
+    ['TSX', 'Toronto Stock Exchange', 'Toronto', 'CA', 'US', -300, 570, 960, 0, 0, 6, 0],
+    ['BMV', 'Bolsa Mexicana de Valores', 'Mexico City', 'MX', 'NONE', -360, 510, 900, 0, 0, 6, 0],
+    ['B3', 'B3', 'São Paulo', 'BR', 'NONE', -180, 600, 1020, 0, 0, 6, 0],
+    ['BYMA', 'Bolsas y Mercados Argentinos', 'Buenos Aires', 'AR', 'NONE', -180, 660, 1020, 0, 0, 6, 0],
+    ['LSE', 'London Stock Exchange', 'London', 'GB', 'EU', 0, 480, 990, 0, 0, 6, 0],
+    ['EPA', 'Euronext Paris', 'Paris', 'FR', 'EU', 60, 540, 1050, 0, 0, 6, 0],
+    ['AMS', 'Euronext Amsterdam', 'Amsterdam', 'NL', 'EU', 60, 540, 1050, 0, 0, 6, 0],
+    ['XETRA', 'Xetra (Deutsche Börse)', 'Frankfurt', 'DE', 'EU', 60, 540, 1050, 0, 0, 6, 0],
+    ['SIX', 'SIX Swiss Exchange', 'Zurich', 'CH', 'EU', 60, 540, 1040, 0, 0, 6, 0],
+    ['MIL', 'Borsa Italiana', 'Milan', 'IT', 'EU', 60, 540, 1050, 0, 0, 6, 0],
+    ['BME', 'Bolsa de Madrid', 'Madrid', 'ES', 'EU', 60, 540, 1050, 0, 0, 6, 0],
+    ['STO', 'Nasdaq Stockholm', 'Stockholm', 'SE', 'EU', 60, 540, 1050, 0, 0, 6, 0],
+    ['OSL', 'Oslo Børs', 'Oslo', 'NO', 'EU', 60, 540, 980, 0, 0, 6, 0],
+    ['CPH', 'Nasdaq Copenhagen', 'Copenhagen', 'DK', 'EU', 60, 540, 1020, 0, 0, 6, 0],
+    ['HEL', 'Nasdaq Helsinki', 'Helsinki', 'FI', 'EU', 120, 600, 1110, 0, 0, 6, 0],
+    ['WSE', 'Warsaw Stock Exchange', 'Warsaw', 'PL', 'EU', 60, 540, 1020, 0, 0, 6, 0],
+    ['BIST', 'Borsa Istanbul', 'Istanbul', 'TR', 'NONE', 180, 600, 1080, 0, 0, 6, 0],
+    ['JSE', 'Johannesburg Stock Exchange', 'Johannesburg', 'ZA', 'NONE', 120, 540, 1020, 0, 0, 6, 0],
+    ['TADAWUL', 'Saudi Exchange', 'Riyadh', 'SA', 'NONE', 180, 600, 900, 0, 0, 5, 6],
+    ['ADX', 'Abu Dhabi Securities Exchange', 'Abu Dhabi', 'AE', 'NONE', 240, 600, 900, 0, 0, 6, 0],
+    ['NSE', 'National Stock Exchange of India', 'Mumbai', 'IN', 'NONE', 330, 555, 930, 0, 0, 6, 0],
+    ['BSE', 'BSE (Bombay Stock Exchange)', 'Mumbai', 'IN', 'NONE', 330, 555, 930, 0, 0, 6, 0],
+    ['TSE', 'Tokyo Stock Exchange', 'Tokyo', 'JP', 'NONE', 540, 540, 930, 690, 750, 6, 0],
+    ['KRX', 'Korea Exchange', 'Seoul', 'KR', 'NONE', 540, 540, 930, 0, 0, 6, 0],
+    ['SSE', 'Shanghai Stock Exchange', 'Shanghai', 'CN', 'NONE', 480, 570, 900, 690, 780, 6, 0],
+    ['SZSE', 'Shenzhen Stock Exchange', 'Shenzhen', 'CN', 'NONE', 480, 570, 900, 690, 780, 6, 0],
+    ['HKEX', 'Hong Kong Exchanges', 'Hong Kong', 'HK', 'NONE', 480, 570, 960, 720, 780, 6, 0],
+    ['TWSE', 'Taiwan Stock Exchange', 'Taipei', 'TW', 'NONE', 480, 540, 810, 0, 0, 6, 0],
+    ['SGX', 'Singapore Exchange', 'Singapore', 'SG', 'NONE', 480, 540, 1020, 720, 780, 6, 0],
+    ['BURSA', 'Bursa Malaysia', 'Kuala Lumpur', 'MY', 'NONE', 480, 540, 1020, 750, 870, 6, 0],
+    ['SET', 'Stock Exchange of Thailand', 'Bangkok', 'TH', 'NONE', 420, 600, 990, 750, 870, 6, 0],
+    ['IDX', 'Indonesia Stock Exchange', 'Jakarta', 'ID', 'NONE', 420, 540, 950, 720, 810, 6, 0],
+    ['PSE', 'Philippine Stock Exchange', 'Manila', 'PH', 'NONE', 480, 570, 900, 720, 780, 6, 0],
+    ['HOSE', 'Ho Chi Minh Stock Exchange', 'Ho Chi Minh City', 'VN', 'NONE', 420, 540, 900, 690, 780, 6, 0],
+    ['ASX', 'Australian Securities Exchange', 'Sydney', 'AU', 'AU', 600, 600, 960, 0, 0, 6, 0],
+    ['NZX', 'New Zealand Exchange', 'Wellington', 'NZ', 'NZ', 720, 600, 1005, 0, 0, 6, 0],
+  ].map(([id, name, city, cc, rule, std, open, close, l1, l2, w1, w2]) => ({ id, name, city, cc, rule, std, open, close, l1, l2, w1, w2 }));
+  const dateKey = (days) => { const [y, m, d] = civilFromDays(days); return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
+  // Is the exchange trading on local day `days` (not a weekend or listed holiday)?
+  const tradingDay = (ex, days, hol) => { const wd = weekday(days); return wd !== ex.w1 && wd !== ex.w2 && !(hol && hol.has(dateKey(days))); };
+  // Session state at utc seconds. hol: Set of local 'YYYY-MM-DD' holidays (may be empty).
+  function session(ex, utc, hol) {
+    const local = utc + offsetMinutes(ex, utc) * 60, days = Math.floor(local / 86400), min = Math.floor((local - days * 86400) / 60);
+    const hhmm = `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+    const wd = weekday(days), isWeekend = wd === ex.w1 || wd === ex.w2, isHoliday = !isWeekend && !!(hol && hol.has(dateKey(days)));
+    let state = 'closed', untilChange = 0;
+    if (!isWeekend && !isHoliday && min >= ex.open && min < ex.close) {
+      if (ex.l1 > 0 && min >= ex.l1 && min < ex.l2) { state = 'lunch'; untilChange = ex.l2 - min; }
+      else { state = 'open'; untilChange = (ex.l1 > 0 && min < ex.l1 ? ex.l1 : ex.close) - min; }
+    } else {
+      // minutes until the next open
+      let d = days, wait = 0;
+      if (!isWeekend && !isHoliday && min < ex.open) wait = ex.open - min;
+      else {
+        wait = 1440 - min; d = days + 1;
+        let guard = 0;
+        while (!tradingDay(ex, d, hol) && guard < 15) { wait += 1440; d++; guard++; }
+        wait += ex.open;
+      }
+      untilChange = wait;
+    }
+    return { id: ex.id, state: isWeekend && state === 'closed' ? 'weekend' : isHoliday ? 'holiday' : state, local: hhmm, offset: offsetMinutes(ex, utc), minutes: untilChange };
+  }
+
+  // ---------- portfolio (crates/portfolio) ----------
+  // Transactions in time order: { sym, side: 'BUY' | 'SELL', qty, price }. Average-cost
+  // accounting in micro-units with BigInt products, like the Rattle crate's i128.
+  function portfolio(txns, prices) {
+    const pos = new Map(); let realized = 0n;
+    for (const tx of txns) {
+      const q = big(toMicro(tx.qty)), p = big(toMicro(tx.price));
+      if (q <= 0n || p <= 0n) throw new Error('Quantity and price must be positive');
+      const cur = pos.get(tx.sym) || { qty: 0n, cost: 0n };
+      if (tx.side === 'BUY') { cur.qty += q; cur.cost += (q * p) / big(SCALE); }
+      else if (tx.side === 'SELL') {
+        if (q > cur.qty) throw new Error(`Cannot sell more ${tx.sym} than you hold`);
+        const costOut = cur.qty > 0n ? (cur.cost * q) / cur.qty : 0n;
+        realized += (q * p) / big(SCALE) - costOut; cur.qty -= q; cur.cost -= costOut;
+      } else throw new Error('Side must be BUY or SELL');
+      pos.set(tx.sym, cur);
+    }
+    const rows = []; let value = 0n, cost = 0n;
+    for (const [sym, c] of pos) {
+      if (c.qty === 0n) continue;
+      const px = prices[sym] > 0 ? big(toMicro(prices[sym])) : 0n, v = (c.qty * px) / big(SCALE);
+      value += v; cost += c.cost;
+      rows.push({ sym, qty: fromMicro(c.qty), avg: fromMicro(c.qty > 0n ? (c.cost * big(SCALE)) / c.qty : 0n), cost: fromMicro(c.cost), price: fromMicro(px), value: fromMicro(v), pnl: fromMicro(v - c.cost), priced: px > 0n });
+    }
+    for (const r of rows) { r.weight = value > 0n ? r.value / fromMicro(value) : 0; r.pnlPct = r.cost > 0 ? r.pnl / r.cost : 0; }
+    rows.sort((a, b) => b.value - a.value);
+    return { rows, value: fromMicro(value), cost: fromMicro(cost), pnl: fromMicro(value - cost), realized: fromMicro(realized), pnlPct: cost > 0n ? fromMicro(value - cost) / fromMicro(cost) : 0 };
+  }
+
+  // ---------- alerts (crates/alerts) ----------
+  // Rule kinds: above / below (price crosses the level), up / down (percent move from the
+  // price when the rule was set, in `base`), funding (absolute funding rate per hour, in %).
+  function alertFires(rule, prev, last, funding) {
+    if (!rule.armed || !(last > 0)) return false;
+    switch (rule.kind) {
+      case 'above': return prev > 0 && prev < rule.value && last >= rule.value;
+      case 'below': return prev > 0 && prev > rule.value && last <= rule.value;
+      case 'up': return rule.base > 0 && (last / rule.base - 1) * 100 >= rule.value;
+      case 'down': return rule.base > 0 && (1 - last / rule.base) * 100 >= rule.value;
+      case 'funding': return Number.isFinite(funding) && Math.abs(funding) * 100 >= rule.value;
+      default: return false;
+    }
+  }
+
+  // ---------- commands (crates/commands) ----------
+  const FUNCTIONS = {
+    WEI: 'World equity indices', MON: 'Watchlist monitor', GP: 'Price chart', HP: 'Historical prices', IMAP: 'Market heat map', MOST: 'Most active',
+    FXC: 'Currencies', CMDTY: 'Commodities', BTMM: 'Money markets and policy rates', YCRV: 'Yield curves', WIRP: 'Fed and event odds',
+    ECST: 'Economy by country', ECO: 'Economic calendar', DES: 'Company description', EQS: 'Market screener',
+    CF: 'Company filings', SI: 'Short volume', ECDR: 'Pre-IPO markets',
+    OMON: 'Crypto options', CRYPTO: 'Crypto overview', N: 'Top news', CN: 'Company news', COMP: 'Compare, beta and correlation',
+    PORT: 'Portfolio', ALRT: 'Alerts', BBXL: 'Export and spreadsheet links', WETR: 'Weather and degree days', HOURS: 'Market hours and holidays',
+    SRC: 'Data sources status', HELP: 'Help',
+  };
+  const ALIASES = { GIP: 'GP', TOP: 'N', NEWS: 'N', BETA: 'COMP', CORR: 'COMP', FX: 'FXC', CAL: 'ECO', OPT: 'OMON', W: 'MON', WATCH: 'MON', '?': 'HELP' };
+  function parseCommand(input) {
+    const toks = String(input || '').toUpperCase().replace(/<GO>/g, ' ').split(/\s+/).filter((t) => t && t !== 'GO');
+    if (!toks.length) return null;
+    const isSym = (t) => /^[A-Z0-9][A-Z0-9.:\-_/]{0,23}$/.test(t), fns = [], syms = [];
+    for (const t of toks) {
+      const f = Object.prototype.hasOwnProperty.call(FUNCTIONS, t) ? t : Object.prototype.hasOwnProperty.call(ALIASES, t) ? ALIASES[t] : null;
+      if (f) fns.push([t, f]); else if (isSym(t)) syms.push(t);
+    }
+    let fn = null, sym = null;
+    // Two command words and no other symbol: the first is a ticker, Bloomberg order (HP DES = Helmerich & Payne's description).
+    if (fns.length >= 2 && !syms.length && isSym(fns[0][0])) { sym = fns[0][0]; fn = fns[fns.length - 1][1]; }
+    else { fn = fns.length ? fns[0][1] : null; sym = syms.length ? syms[0] : null; }
+    if (!fn) fn = sym ? 'GP' : null;
+    return fn ? { fn, sym } : null;
+  }
+
+  // ---------- screener (crates/screener) ----------
+  // Expressions like "pe < 25 and margin > 0.1 or (div > 0 and roe >= 0.15)".
+  function lexScreen(s) {
+    const out = []; let i = 0;
+    while (i < s.length) {
+      const c = s[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (c === '(' || c === ')') { out.push({ k: c }); i++; continue; }
+      const two = s.slice(i, i + 2);
+      if (['<=', '>=', '!=', '=='].includes(two)) { out.push({ k: 'op', v: two === '==' ? '=' : two }); i += 2; continue; }
+      if ('<>='.includes(c)) { out.push({ k: 'op', v: c }); i++; continue; }
+      const num = /^-?\d+(\.\d+)?(e-?\d+)?%?/i.exec(s.slice(i));
+      if (num) { const t = num[0]; out.push({ k: 'num', v: t.endsWith('%') ? parseFloat(t) / 100 : parseFloat(t) }); i += t.length; continue; }
+      const id = /^[a-z_][a-z0-9_]*/i.exec(s.slice(i));
+      if (id) { const w = id[0].toLowerCase(); out.push(w === 'and' || w === 'or' ? { k: w } : { k: 'id', v: w }); i += w.length; continue; }
+      throw new Error(`Unexpected "${c}" in the filter`);
+    }
+    return out;
+  }
+  function compileScreen(src) {
+    if (String(src || '').length > 2000) throw new Error('The filter is too long');
+    const t = lexScreen(src); let p = 0;
+    const peek = () => t[p], eat = (k) => { if (!t[p] || t[p].k !== k) throw new Error(`Expected ${k} in the filter`); return t[p++]; };
+    function expr() { const terms = [term()]; while (peek() && peek().k === 'or') { p++; terms.push(term()); } return { or: terms }; }
+    function term() { const xs = [atom()]; while (peek() && peek().k === 'and') { p++; xs.push(atom()); } return { and: xs }; }
+    let depth = 0;
+    function atom() {
+      if (peek() && peek().k === '(') { if (++depth > 32) throw new Error('Too many brackets in the filter'); p++; const e = expr(); eat(')'); depth--; return e; }
+      const f = eat('id').v, op = eat('op').v, n = eat('num').v;
+      return { f, op, n };
+    }
+    if (!t.length) return { or: [] };
+    const e = expr();
+    if (p !== t.length) throw new Error('Unexpected text at the end of the filter');
+    return e;
+  }
+  function screenMatch(node, row) {
+    if (node.or) return node.or.length === 0 || node.or.some((x) => screenMatch(x, row));
+    if (node.and) return node.and.every((x) => screenMatch(x, row));
+    const v = row[node.f];
+    if (typeof v !== 'number' || !Number.isFinite(v)) return false;
+    switch (node.op) { case '<': return v < node.n; case '<=': return v <= node.n; case '>': return v > node.n; case '>=': return v >= node.n; case '=': return v === node.n; case '!=': return v !== node.n; }
+    return false;
+  }
+  const screen = (rows, src) => { const e = compileScreen(src || ''); return rows.filter((r) => screenMatch(e, r)); };
+
+  // ---------- parsers for source formats ----------
+  // SDMX-JSON (ECB, BIS v1, OECD): [{ key: { DIM: code }, label: { DIM: name }, obs: [[period, value]] }].
+  function parseSdmx(j) {
+    const rootObj = j.data || j, st = rootObj.structure || (rootObj.structures && rootObj.structures[0]);
+    if (!st || !rootObj.dataSets) return [];
+    const dims = st.dimensions.series, odim = st.dimensions.observation[0].values, out = [];
+    for (const [k, s] of Object.entries(rootObj.dataSets[0].series || {})) {
+      const key = {}, label = {};
+      k.split(':').forEach((ix, i) => { const v = dims[i].values[+ix]; key[dims[i].id] = v ? v.id : ix; label[dims[i].id] = v ? v.name || v.id : ix; });
+      const obs = Object.entries(s.observations || {}).map(([i, v]) => [odim[+i].id, v[0] == null ? NaN : +v[0]]).filter((x) => Number.isFinite(x[1]));
+      obs.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      out.push({ key, label, obs });
+    }
+    return out;
+  }
+  // CSV with quoted fields.
+  function parseCsv(text, sep = ',') {
+    const rows = []; let row = [], f = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; continue; }
+      if (c === '"') q = true; else if (c === sep) { row.push(f); f = ''; }
+      else if (c === '\n') { row.push(f.replace(/\r$/, '')); rows.push(row); row = []; f = ''; }
+      else f += c;
+    }
+    if (f.length || row.length) { row.push(f.replace(/\r$/, '')); rows.push(row); }
+    return rows.filter((r) => r.length > 1 || r[0] !== '');
+  }
+  // Squarified treemap: items { w } in a rectangle; returns { x, y, w, h } per item, in order.
+  function treemap(items, W, H) {
+    const total = items.reduce((s, x) => s + Math.max(0, x.w), 0), out = new Array(items.length);
+    if (!(total > 0)) return items.map(() => ({ x: 0, y: 0, w: 0, h: 0 }));
+    const order = items.map((x, i) => i).sort((a, b) => items[b].w - items[a].w);
+    let x = 0, y = 0, w = W, h = H, rest = order.slice();
+    const scale = (W * H) / total;
+    const worst = (row, side) => { const s = row.reduce((a, i) => a + items[i].w * scale, 0); let mx = 0; for (const i of row) { const a = items[i].w * scale, r = Math.max((side * side * a) / (s * s), (s * s) / (side * side * a)); if (r > mx) mx = r; } return mx; };
+    while (rest.length) {
+      const side = Math.min(w, h); let row = [rest[0]], k = 1;
+      while (k < rest.length && worst(row.concat(rest[k]), side) <= worst(row, side)) { row.push(rest[k]); k++; }
+      const s = row.reduce((a, i) => a + items[i].w * scale, 0);
+      if (w >= h) { const cw = s / h; let cy = y; for (const i of row) { const ch = (items[i].w * scale) / cw; out[i] = { x, y: cy, w: cw, h: ch }; cy += ch; } x += cw; w -= cw; }
+      else { const ch = s / w; let cx = x; for (const i of row) { const cw = (items[i].w * scale) / ch; out[i] = { x: cx, y, w: cw, h: ch }; cx += cw; } y += ch; h -= ch; }
+      rest = rest.slice(k);
+    }
+    return out;
+  }
+
+  const TZ = {
+    SCALE, toMicro, fromMicro, sma, ema, rsi, macd, bollinger,
+    sorted, quantile, returns, stats, align, pearson, beta, corrMatrix, rebase, erfc, normCdf, blackScholes, impliedVol, curveAt, crossRate, degreeDays,
+    daysFromCivil, civilFromDays, weekday, nthWeekday, dstOn, offsetMinutes, EXCHANGES: EX, session, dateKey,
+    portfolio, alertFires, FUNCTIONS, parseCommand, compileScreen, screen, parseSdmx, parseCsv, treemap,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = TZ;
+  else root.TZ = TZ;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/*
+ * Terminal Zero data sources. Every source here is free and needs no signup or API key.
+ * Your browser fetches them directly; nothing passes through a server of ours. Public
+ * data that browsers can't fetch directly comes from snapshots that a GitHub Actions job
+ * publishes next to this page (see pipeline/snapshot.mjs).
+ */
+(function (root) {
+  'use strict';
+  const Z = root.TZ;
+  const TZNAME = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) { return ''; } })();
+  const IN_INDIA = /Asia\/(Kolkata|Calcutta)/.test(TZNAME);
+  const onPages = typeof location !== 'undefined' && /github\.io$/.test(location.hostname);
+  const SNAP = onPages ? new URL('data/', location.href).href : 'https://ritonchain.github.io/terminal-zero/data/';
+
+  // ---------- source registry: what each source is, and how it's doing ----------
+  const GEO = {
+    polymarket: 'Polymarket blocks visitors from some countries, so its odds can’t load on this network. Kalshi and Manifold are shown where they load.',
+    kalshi: 'Kalshi blocks visitors from some countries, so its odds can’t load on this network.',
+    gdelt: 'GDELT news search can’t be reached from some networks. The other news feeds still work.',
+    bnfut: 'Binance futures data is blocked in some countries. Funding rates from Hyperliquid and Bybit are shown instead.',
+  };
+  const SOURCES = {
+    hl: ['Hyperliquid', 'Stock, index, commodity, FX and crypto perps: prices, candles, funding, open interest', 'https://hyperliquid.xyz'],
